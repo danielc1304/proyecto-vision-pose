@@ -1,0 +1,29 @@
+# Entorno virtual
+venv/
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Modelos pesados (se descargan automáticamente)
+*.pt
+*.onnx
+*.engine
+
+# Datos y resultados locales
+dataset/*.csv
+modelos/*.joblib
+resultados/*.png
+resultados/*.txt
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
