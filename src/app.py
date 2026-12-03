@@ -110,7 +110,10 @@ class VideoCaptureThread:
     """Hilo de captura de video continuo."""
 
     def __init__(self):
-        self.cap = cv2.VideoCapture(0)
+        # Usar DirectShow en Windows para evitar errores MSMF
+        self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+        # Configurar buffer pequeño para menor latencia
+        self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.running = False
         self.thread = None
         self.latest_frame = None
@@ -141,12 +144,24 @@ class VideoCaptureThread:
     def _capture_loop(self):
         pred_buffer = deque(maxlen=SMOOTH_WINDOW)
         last_time = time.time()
+        consecutive_failures = 0
+        max_failures = 10
 
         while self.running:
             ret, frame = self.cap.read()
             if not ret:
+                consecutive_failures += 1
+                if consecutive_failures >= max_failures:
+                    # Reintentar reconectar cámara
+                    self.cap.release()
+                    time.sleep(0.5)
+                    self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+                    self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+                    consecutive_failures = 0
                 time.sleep(0.01)
                 continue
+
+            consecutive_failures = 0
 
             # Inferencia
             feats = extract_and_normalize(frame, conf_threshold=0.5)
