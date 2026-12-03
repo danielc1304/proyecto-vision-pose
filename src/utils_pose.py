@@ -11,9 +11,15 @@ Retorna vector plano de 22 features (11 keypoints × 2 coordenadas x,y).
 
 from pathlib import Path
 from typing import Optional, Tuple
+import platform
 import numpy as np
 import torch
 from ultralytics import YOLO
+
+
+# Detectar macOS Apple Silicon para MPS
+IS_MACOS = platform.system() == "Darwin"
+IS_APPLE_SILICON = IS_MACOS and platform.machine() == "arm64"
 
 
 # Índices COCO de los 11 keypoints del tren superior que usamos:
@@ -46,7 +52,13 @@ def get_pose_model() -> YOLO:
     global _pose_model
     if _pose_model is None:
         _pose_model = YOLO(_model_name)
-        device = "cuda" if torch.cuda.is_available() else "cpu"
+        # Prioridad: MPS (Apple Silicon) > CUDA > CPU
+        if IS_APPLE_SILICON and torch.backends.mps.is_available():
+            device = "mps"
+        elif torch.cuda.is_available():
+            device = "cuda"
+        else:
+            device = "cpu"
         _pose_model.to(device)
     return _pose_model
 

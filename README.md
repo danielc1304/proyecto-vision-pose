@@ -55,6 +55,8 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 
 **Por qué NO QThread para video:** Windows COM STA requiere que `cv2.VideoCapture` se abra/lea/cierre en el **mismo hilo**. QThread rompe esto → ventana no aparece, errores `cap_msmf.cpp -1072873821`. Solución: `threading.Thread` nativo + locks. La UI solo hace *polling* con `QTimer`.
 
+**En macOS/Linux:** `threading.Thread` también evita problemas con backends de cámara (AVFoundation, V4L2) que no son thread-safe. Misma arquitectura, backend distinto.
+
 ---
 
 ## Modelo (MLP + YOLO11-Pose)
@@ -74,10 +76,15 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 ## Instalación y Ejecución
 
 ### Requisitos
-- Windows 10/11 · Python 3.11 · Webcam
-- GPU NVIDIA (recomendado RTX 30/40/50) + drivers CUDA 12.x
 
-### Pasos
+| Plataforma | Requisitos |
+|------------|------------|
+| **Windows** | Windows 10/11 · Python 3.11 · Webcam · GPU NVIDIA (recomendado RTX 30/40/50) + drivers CUDA 12.x |
+| **macOS** | macOS 13+ (Ventura/Sonoma) · Python 3.11+ · Webcam · **Apple Silicon (M1/M2/M3/M4) para GPU MPS** · Intel Mac usa CPU |
+| **Linux** | Ubuntu 22.04+ · Python 3.11 · Webcam · GPU NVIDIA opcional (CUDA) |
+
+### Pasos (Windows)
+
 ```bash
 git clone https://github.com/danielc1304/proyecto-vision-pose.git
 cd proyecto-vision-pose
@@ -90,13 +97,39 @@ venv\Scripts\pip install -r requirements.txt
 venv\Scripts\pip install --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu128
 ```
 
+### Pasos (macOS / Linux)
+
+```bash
+git clone https://github.com/danielc1304/proyecto-vision-pose.git
+cd proyecto-vision-pose
+
+# Crear entorno e instalar dependencias (usa python3 en macOS)
+python3 -m venv venv
+venv/bin/pip install -r requirements.txt
+
+# macOS Apple Silicon: PyTorch con MPS ya incluido en versión estable
+# Linux con NVIDIA: venv/bin/pip install torch torchvision --index-url https://download.pytorch.org/whl/cu121
+```
+
 ### Ejecutar
+
 | Plataforma | Comando |
 |------------|---------|
 | **Windows** | Doble clic en `lanzar_app.bat` |
-| **Linux / macOS / WSL** | `./lanzar_app.sh` |
+| **macOS / Linux / WSL** | `./lanzar_app.sh` |
+| **Directo (cualquier OS)** | `venv/bin/python app_pyqt.py` (macOS/Linux) / `venv\Scripts\python.exe app_pyqt.py` (Windows) |
 
-Los launchers usan la ruta absoluta al `python.exe` del venv → funcionan en cualquier PC sin activar entorno manualmente.
+Los launchers usan la ruta absoluta al `python` del venv → funcionan en cualquier PC sin activar entorno manualmente.
+
+---
+
+### 🍎 Específico macOS (Apple Silicon)
+
+- **GPU**: Usa **Metal Performance Shaders (MPS)** automáticamente — 2-3× más rápido que CPU
+- **Cámara**: Backend **AVFoundation** nativo (pide permiso en primer lanzamiento → *Preferencias del Sistema → Privacidad y seguridad → Cámara*)
+- **FP16**: **No se usa** en MPS (PyTorch MPS opera en FP32 nativo); el código detecta y omite `.half()`
+- **Resolución**: La app configura 640×480 @ 30 FPS; si tu webcam no la soporta, negocia automáticamente
+- **Permiso cámara**: Si no sale el diálogo, ejecuta: `tccutil reset Camera` y vuelve a lanzar la app
 
 ---
 
@@ -156,11 +189,12 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 | **PyQt6 > Streamlit** | Streamlit + OpenCV = flickering DOM, ~10 FPS, `StreamlitInvalidLayoutContextError`. PyQt6 = 60 FPS nativo. |
 | **MLP > Heurísticas** | Rúbrica exige matriz confusión, métricas por clase, accuracy. MLP entrena en segundos. |
 | **6 clases (split cuello)** | UX: ejercicios cuello IZQ/DER distintos. Requiere no-mirror augmentation. |
-| **threading.Thread (no QThread)** | Evita problemas COM STA Windows con DirectShow/MSMF. |
+| **threading.Thread (no QThread)** | Evita problemas COM STA Windows (DirectShow/MSMF) y backends macOS/Linux (AVFoundation/V4L2) no thread-safe. |
 | **Inferencia cada 2 frames** | Balance: ~15 FPS inferencia, 30 FPS display. |
-| **FP16 (model.half())** | RTX 5070 requiere PyTorch nightly cu128. 2× velocidad. |
+| **FP16 (model.half()) solo CUDA** | RTX 5070 requiere PyTorch nightly cu128. 2× velocidad. **En MPS (Apple Silicon) se omite** — FP32 nativo. |
 | **PoseSmoother ventana 4** | Elimina jitter sin lag perceptible. |
 | **ErgonomicsTracker (dataclass)** | Estado inmutable via snapshots (lock-free reads UI). FSA pausa activa limpia. |
+| **Backend cámara por OS** | Windows: CAP_DSHOW + MJPG. macOS: CAP_AVFOUNDATION (auto codec). Linux: default (V4L2). |
 
 ---
 
@@ -198,16 +232,28 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ```bash
 # Capturar nuevo dataset (60 muestras/clase)
+# Windows:
 venv\Scripts\python.exe src\captura_dataset_v2.py
+# macOS / Linux:
+venv/bin/python src/captura_dataset_v2.py
 
 # Limpiar dataset (quita NaN, balancea)
+# Windows:
 venv\Scripts\python.exe src\limpiar_dataset.py
+# macOS / Linux:
+venv/bin/python src/limpiar_dataset.py
 
 # Entrenar modelo (con augmentation selectivo)
+# Windows:
 venv\Scripts\python.exe src\entrenar_mlp_v2.py
+# macOS / Linux:
+venv/bin/python src/entrenar_mlp_v2.py
 
 # Test rápido utils_pose (webcam + esqueleto)
+# Windows:
 venv\Scripts\python.exe src\utils_pose.py
+# macOS / Linux:
+venv/bin/python src/utils_pose.py
 ```
 
 ---

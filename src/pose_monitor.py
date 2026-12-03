@@ -12,11 +12,15 @@ import threading
 import time
 from typing import Optional, Tuple
 
+import platform
 import cv2
 import numpy as np
 import torch
 
 from utils_pose import draw_skeleton_on_frame, extract_pose_details
+
+# Detectar macOS para backend de cámara y codecs
+IS_MACOS = platform.system() == "Darwin"
 
 
 CLASES = {
@@ -393,6 +397,13 @@ class VideoStreamManager:
         self._camera_error = None
         self._smoother.reset()
 
+        # En macOS: abrir/cerrar cámara en hilo principal PRIMERO para trigger diálogo de permisos
+        # AVFoundation requiere esto; si se abre en worker thread, falla sin pedir permiso
+        if IS_MACOS:
+            _trigger_cap = cv2.VideoCapture(self.camera_index, cv2.CAP_AVFOUNDATION)
+            if _trigger_cap.isOpened():
+                _trigger_cap.release()
+
         # Abrir, leer y liberar la cámara siempre dentro del mismo hilo worker
         # (evita bloqueos de COM STA / DirectShow en PyQt6 y Streamlit).
         self._init_event = threading.Event()
@@ -411,7 +422,11 @@ class VideoStreamManager:
         self._cap = None
 
     def _capture_loop(self) -> None:
-        cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
+        # Backend de cámara según SO: AVFoundation en macOS, DSHOW en Windows, default en Linux
+        if IS_MACOS:
+            cap = cv2.VideoCapture(self.camera_index, cv2.CAP_AVFOUNDATION)
+        else:
+            cap = cv2.VideoCapture(self.camera_index, cv2.CAP_DSHOW)
         if not cap.isOpened():
             cap.release()
             cap = cv2.VideoCapture(self.camera_index)
@@ -434,8 +449,9 @@ class VideoStreamManager:
             self._init_event.set()
             return
 
-        # MJPG evita caídas de FPS por YUY2 sin comprimir en webcams Windows/DSHOW
-        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        # MJPG solo en Windows; en macOS/Linux dejar auto-negociación
+        if not IS_MACOS:
+            cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
@@ -565,6 +581,12 @@ class VideoStreamManager:
 
 
 def get_compute_device_label() -> str:
+    import platform
+    is_macos = platform.system() == "Darwin"
+    is_apple_silicon = is_macos and platform.machine() == "arm64"
+    
+    if is_apple_silicon and torch.backends.mps.is_available():
+        return "GPU MPS (Apple Silicon)"
     if torch.cuda.is_available():
         return f"GPU CUDA ({torch.cuda.get_device_name(0)})"
     return "CPU"

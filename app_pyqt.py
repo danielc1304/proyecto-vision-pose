@@ -53,13 +53,14 @@ COLORS_HEX = {
 
 
 class ModelLoaderThread(QThread):
-    """Carga MLP, YOLO11-Pose y calienta CUDA fuera del hilo de interfaz."""
+    """Carga MLP, YOLO11-Pose y calienta CUDA/MPS fuera del hilo de interfaz."""
 
     models_ready = pyqtSignal(object, object)
     load_failed = pyqtSignal(str)
 
     def run(self):
         try:
+            import platform
             import joblib
             import torch
             from pose_monitor import warmup_yolo_model
@@ -67,9 +68,22 @@ class ModelLoaderThread(QThread):
 
             mlp_model = joblib.load(MODEL_PATH)
             yolo_model = get_pose_model()
-            if torch.cuda.is_available():
+            
+            # Detectar dispositivo: MPS (Apple Silicon) > CUDA > CPU
+            is_macos = platform.system() == "Darwin"
+            is_apple_silicon = is_macos and platform.machine() == "arm64"
+            
+            if is_apple_silicon and torch.backends.mps.is_available():
+                # MPS: no usar .half() (FP16), MPS usa FP32 nativamente
+                warmup_yolo_model(yolo_model)
+            elif torch.cuda.is_available():
+                # CUDA: sí usar FP16 para 2x velocidad
                 yolo_model.model.half()
                 warmup_yolo_model(yolo_model)
+            else:
+                # CPU: solo warmup
+                warmup_yolo_model(yolo_model)
+                
             self.models_ready.emit(mlp_model, yolo_model)
         except Exception as exc:
             self.load_failed.emit(str(exc))
