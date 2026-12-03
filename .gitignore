@@ -24,6 +24,10 @@ resultados/*.txt
 *.swp
 *.swo
 
+# Hermes/Agents
+.claude/
+.agents/
+
 # OS
 .DS_Store
 Thumbs.db
