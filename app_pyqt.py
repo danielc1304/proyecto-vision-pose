@@ -98,6 +98,11 @@ class VideoCaptureThread(QThread):
         self.pausa_step = 0
         self.pausa_start = 0.0
         self.pausa_completed = [False] * 4
+        
+        # Estabilización de predicción (misma lógica que UI)
+        self._stable_pred = -1
+        self._pred_stable_count = 0
+        self._pred_stable_threshold = 3
 
     def run(self):
         self.running = True
@@ -150,13 +155,28 @@ class VideoCaptureThread(QThread):
             dt = current_time - self.last_frame_time
             self.last_frame_time = current_time
 
+            # Estabilizar predicción (misma lógica que UI: 3 frames consecutivos)
+            stable_pred = None
             if smooth_pred is not None:
-                if smooth_pred == 0:
+                if smooth_pred == self._stable_pred:
+                    self._pred_stable_count += 1
+                else:
+                    self._stable_pred = smooth_pred
+                    self._pred_stable_count = 1
+                
+                if self._pred_stable_count >= self._pred_stable_threshold:
+                    stable_pred = self._stable_pred
+            else:
+                self._pred_stable_count = 0
+
+            # Actualizar contadores de tiempo postura general
+            if stable_pred is not None:
+                if stable_pred == 0:
                     self.time_erguida += dt
-                elif smooth_pred == 1:
+                elif stable_pred == 1:
                     self.time_encorvada += dt
 
-            # Lógica pausa activa - USAR TIEMPO REAL ABSOLUTO
+            # Lógica pausa activa - USAR TIEMPO REAL ABSOLUTO con predicción ESTABLE
             pausa_step = self.pausa_step
             pausa_progress = 0.0
             if self.pausa_activa and self.pausa_step < 4:
@@ -167,7 +187,7 @@ class VideoCaptureThread(QThread):
                 if not hasattr(self, '_pausa_pose_start_time'):
                     self._pausa_pose_start_time = None
                 
-                if smooth_pred == target_pose:
+                if stable_pred == target_pose:
                     # Pose correcta: iniciar o continuar contador
                     if self._pausa_pose_start_time is None:
                         self._pausa_pose_start_time = current_time
@@ -186,14 +206,14 @@ class VideoCaptureThread(QThread):
                     self._pausa_pose_start_time = None  # Reset para siguiente ejercicio
 
             # Actualizar contadores de tiempo postura general
-            if smooth_pred is not None:
-                if smooth_pred == 0:
+            if stable_pred is not None:
+                if stable_pred == 0:
                     self.time_erguida += dt
-                elif smooth_pred == 1:
+                elif stable_pred == 1:
                     self.time_encorvada += dt
 
-            # Emitir TODO el estado
-            pred_emit = smooth_pred if smooth_pred is not None else -1
+            # Emitir TODO el estado - usar predicción ESTABLE
+            pred_emit = stable_pred if stable_pred is not None else -1
             self.frame_ready.emit(
                 frame_rgb, 
                 pred_emit,
@@ -494,7 +514,7 @@ class MainWindow(QMainWindow):
             QMessageBox.critical(self, "Error", f"No se pudieron cargar los modelos:\n{e}")
 
     @pyqtSlot(np.ndarray, int, float, object, float, float, int, float)
-    def on_frame_ready(self, frame_rgb, smooth_pred, smooth_conf, proba, time_erguida, time_encorvada, pausa_step, pausa_progress):
+    def on_frame_ready(self, frame_rgb, stable_pred, smooth_conf, proba, time_erguida, time_encorvada, pausa_step, pausa_progress):
         """ÚNICO punto de actualización UI - sin timers separados."""
         # Video - COPIA PROFUNDA para evitar flickering
         h, w, ch = frame_rgb.shape
@@ -511,44 +531,33 @@ class MainWindow(QMainWindow):
         self.metric_erguida.value_label.setText(self.format_time(time_erguida))
         self.metric_encorvada.value_label.setText(self.format_time(time_encorvada))
 
-        # Alerta
-        if smooth_pred == 1 and time_encorvada > 10:
+        # Alerta - USA stable_pred directamente
+        if stable_pred == 1 and time_encorvada > 10:
             self.show_alert("⚠️ ALERTA: Postura encorvada sostenida — Endereza la espalda", "#FF0000")
-        elif smooth_pred == 1:
+        elif stable_pred == 1:
             self.show_alert("⚠ Postura encorvada detectada", "#FFAA00")
         else:
             self.hide_alert()
 
-        # Pose actual - CON ESTABILIDAD (anti-flickering)
-        if smooth_pred >= 0:
-            if smooth_pred == self._stable_pred:
-                self._pred_stable_count += 1
-            else:
-                self._stable_pred = smooth_pred
-                self._pred_stable_count = 1
-            
-            # Solo actualizar label si es estable por varios frames
-            if self._pred_stable_count >= self._pred_stable_threshold:
-                self.pose_label.setText(CLASES[smooth_pred])
-                self.pose_label.setStyleSheet(f"color: {COLORS_HEX[smooth_pred]}; padding: 10px;")
-                self.conf_label.setText(f"Confianza suavizada: {smooth_conf:.0%}")
-                
-                # Actualizar _last_pred para pausa activa UI
-                self._last_pred = smooth_pred
+        # Pose actual - USA stable_pred DIRECTAMENTE (sin re-estabilizar)
+        if stable_pred >= 0:
+            self._last_pred = stable_pred  # Actualizar INMEDIATAMENTE para pausa activa
+            self.pose_label.setText(CLASES[stable_pred])
+            self.pose_label.setStyleSheet(f"color: {COLORS_HEX[stable_pred]}; padding: 10px;")
+            self.conf_label.setText(f"Confianza suavizada: {smooth_conf:.0%}")
         else:
-            # No hay detección - resetear estabilidad pero NO cambiar label inmediatamente
-            self._pred_stable_count = 0
-            # Mantener último label estable por un tiempo (no parpadear a "—")
+            # No hay detección - NO cambiar _last_pred (mantener último para pausa)
+            pass
 
         # Barras probabilidad
         if proba is not None:
             for i, bar in enumerate(self.prob_bars):
                 bar.setValue(int(proba[i] * 100))
 
-        # Pausa activa UI
-        self.update_pausa_ui(pausa_step, pausa_progress)
+        # Pausa activa UI - USA stable_pred DIRECTAMENTE
+        self.update_pausa_ui(pausa_step, pausa_progress, stable_pred)
 
-    def update_pausa_ui(self, pausa_step, pausa_progress):
+    def update_pausa_ui(self, pausa_step, pausa_progress, stable_pred):
         if pausa_step < 4:
             current_name = CLASES[PAUSA_SEQUENCE[pausa_step]]
             self.pausa_info.setText(f"Ejercicio {pausa_step + 1}/4: <b>{current_name}</b>")
@@ -557,8 +566,8 @@ class MainWindow(QMainWindow):
             self.pausa_progress.setFormat(f"{int(pausa_progress * PAUSA_DURATION)} / {PAUSA_DURATION}s")
             self.pausa_progress.show()
 
-            # Estado pose actual vs objetivo
-            pred = getattr(self, '_last_pred', -1)
+            # Estado pose actual vs objetivo - USA stable_pred directamente
+            pred = stable_pred
             if pred == PAUSA_SEQUENCE[pausa_step]:
                 self.pausa_status.setText("✅ ¡Correcto! Mantén la posición...")
                 self.pausa_status.setStyleSheet("color: #00CC00; font-size: 12px;")
