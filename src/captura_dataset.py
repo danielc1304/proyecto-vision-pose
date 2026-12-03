@@ -5,8 +5,8 @@ Uso:
     python src/captura_dataset.py
 
 Controles:
-    Teclas 0-4: Grabar muestra de la clase correspondiente (mantener presionada)
-    ESPACIO:    Pausar/Reanudar captura
+    Teclas 0-4: Toggle grabación de la clase (presionar una vez = iniciar, otra vez = parar)
+    ESPACIO:    Pausar/Reanudar captura / Parar grabación actual
     Q / ESC:    Salir y guardar CSV
 
 Clases:
@@ -20,6 +20,7 @@ Guarda: dataset/captura_int1.csv (cambia el nombre si eres otro integrante)
 """
 
 import sys
+import time
 from pathlib import Path
 import cv2
 import numpy as np
@@ -50,6 +51,7 @@ COLORS = {
 OUTPUT_CSV = Path(__file__).parent.parent / "dataset" / "captura_int1.csv"
 TARGET_PER_CLASS = 50
 CONF_THRESHOLD = 0.5
+COUNTDOWN_SECONDS = 3  # Segundos de cuenta regresiva antes de grabar
 
 
 def main():
@@ -74,70 +76,111 @@ def main():
     recording_class = None
     paused = False
 
+    # Countdown state
+    countdown_active = False
+    countdown_start = 0
+    countdown_target_class = None
+
     print("\n=== CONTROLES ===")
     for k, v in CLASES.items():
-        print(f"  [{k}] {v}")
-    print("  [ESPACIO] Pausar/Reanudar")
+        print(f"  [{k}] {v}  (toggle: presiona una vez para iniciar, otra para parar)")
+    print("  [ESPACIO] Pausar/Reanudar / Parar grabación")
     print("  [Q/ESC]   Salir y guardar")
     print(f"\nMeta: {TARGET_PER_CLASS} muestras por clase ({TARGET_PER_CLASS * 5} total)")
+    print(f"Countdown: {COUNTDOWN_SECONDS}s antes de empezar a grabar")
     print(f"Salida: {OUTPUT_CSV}\n")
 
     try:
         while True:
-            if not paused:
-                ret, frame = cap.read()
-                if not ret:
-                    continue
+            ret, frame = cap.read()
+            if not ret:
+                continue
 
-                # Extraer keypoints normalizados
-                feats = extract_and_normalize(frame, conf_threshold=CONF_THRESHOLD)
+            # Extraer keypoints normalizados
+            feats = extract_and_normalize(frame, conf_threshold=CONF_THRESHOLD)
 
-                # Dibujar esqueleto si hay detección
-                display_frame = frame.copy()
-                if feats is not None:
-                    kpts_xy = feats.reshape(11, 2)
-                    display_frame = draw_skeleton(display_frame, kpts_xy)
+            # Dibujar esqueleto si hay detección
+            display_frame = frame.copy()
+            if feats is not None:
+                kpts_xy = feats.reshape(11, 2)
+                display_frame = draw_skeleton(display_frame, kpts_xy)
 
-                # UI: contadores por clase
-                y0 = 30
-                for k, name in CLASES.items():
-                    count = class_counts[k]
-                    color = COLORS[k]
-                    text = f"[{k}] {name}: {count}/{TARGET_PER_CLASS}"
-                    cv2.putText(display_frame, text, (10, y0),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
-                    y0 += 25
+            # UI: contadores por clase
+            y0 = 30
+            for k, name in CLASES.items():
+                count = class_counts[k]
+                color = COLORS[k]
+                # Marcar clase completa
+                status = " ✓" if count >= TARGET_PER_CLASS else ""
+                text = f"[{k}] {name}: {count}/{TARGET_PER_CLASS}{status}"
+                cv2.putText(display_frame, text, (10, y0),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2)
+                y0 += 25
 
-                # Indicador de clase grabando
-                if recording_class is not None:
-                    name = CLASES[recording_class]
-                    color = COLORS[recording_class]
-                    cv2.putText(display_frame, f"GRABANDO: {name}", (10, 180),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
-                    # Barra de progreso
-                    prog = class_counts[recording_class] / TARGET_PER_CLASS
-                    bar_w = int(300 * prog)
-                    cv2.rectangle(display_frame, (10, 190), (10 + 300, 210), (100, 100, 100), -1)
-                    cv2.rectangle(display_frame, (10, 190), (10 + bar_w, 210), color, -1)
+            # Manejar countdown
+            if countdown_active:
+                elapsed = time.time() - countdown_start
+                remaining = COUNTDOWN_SECONDS - elapsed
 
-                # Pausa
-                if paused:
-                    cv2.putText(display_frame, "PAUSADO - ESPACIO para continuar", (10, 250),
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+                if remaining > 0:
+                    # Dibujar countdown grande en centro
+                    count_text = f"{int(np.ceil(remaining))}"
+                    text_size = cv2.getTextSize(count_text, cv2.FONT_HERSHEY_SIMPLEX, 5, 10)[0]
+                    cx = display_frame.shape[1] // 2 - text_size[0] // 2
+                    cy = display_frame.shape[0] // 2 + text_size[1] // 2
+                    # Fondo semitransparente
+                    overlay = display_frame.copy()
+                    cv2.rectangle(overlay, (cx - 30, cy - text_size[1] - 20),
+                                  (cx + text_size[0] + 30, cy + 20), (0, 0, 0), -1)
+                    cv2.addWeighted(overlay, 0.7, display_frame, 0.3, 0, display_frame)
+                    cv2.putText(display_frame, count_text, (cx, cy),
+                                cv2.FONT_HERSHEY_SIMPLEX, 5, (0, 255, 255), 10)
 
-                cv2.imshow("Captura Dataset", display_frame)
+                    # Texto de preparación
+                    prep_text = f"Prepárate: {CLASES[countdown_target_class]}"
+                    prep_size = cv2.getTextSize(prep_text, cv2.FONT_HERSHEY_SIMPLEX, 1, 2)[0]
+                    px = display_frame.shape[1] // 2 - prep_size[0] // 2
+                    cv2.putText(display_frame, prep_text, (px, cy - 80),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1, (255, 255, 255), 2)
+                else:
+                    # Countdown terminado -> iniciar grabación
+                    countdown_active = False
+                    recording_class = countdown_target_class
+                    countdown_target_class = None
+                    print(f"  >> GRABANDO clase {recording_class}: {CLASES[recording_class]}")
 
-                # Guardar muestra si se está grabando y hay detección
-                if recording_class is not None and feats is not None:
-                    sample = {f"feat_{i}": feats[i] for i in range(22)}
-                    sample["label"] = recording_class
-                    samples.append(sample)
-                    class_counts[recording_class] += 1
+            # Indicador de clase grabando
+            if recording_class is not None:
+                name = CLASES[recording_class]
+                color = COLORS[recording_class]
+                cv2.putText(display_frame, f"GRABANDO: {name}", (10, 180),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
+                # Barra de progreso
+                prog = class_counts[recording_class] / TARGET_PER_CLASS
+                bar_w = int(300 * prog)
+                cv2.rectangle(display_frame, (10, 190), (10 + 300, 210), (100, 100, 100), -1)
+                cv2.rectangle(display_frame, (10, 190), (10 + bar_w, 210), color, -1)
+                cv2.putText(display_frame, "Presiona misma tecla o ESPACIO para parar", (10, 225),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.5, (200, 200, 200), 1)
 
-                    # Auto-detener al alcanzar target
-                    if class_counts[recording_class] >= TARGET_PER_CLASS:
-                        print(f"  -> Clase {recording_class} ({CLASES[recording_class]}) completa: {TARGET_PER_CLASS} muestras")
-                        recording_class = None
+            # Pausa
+            if paused:
+                cv2.putText(display_frame, "PAUSADO - ESPACIO para continuar", (10, 250),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
+
+            cv2.imshow("Captura Dataset", display_frame)
+
+            # Guardar muestra si se está grabando y hay detección
+            if recording_class is not None and feats is not None and not countdown_active:
+                sample = {f"feat_{i}": feats[i] for i in range(22)}
+                sample["label"] = recording_class
+                samples.append(sample)
+                class_counts[recording_class] += 1
+
+                # Auto-detener al alcanzar target
+                if class_counts[recording_class] >= TARGET_PER_CLASS:
+                    print(f"  -> Clase {recording_class} ({CLASES[recording_class]}) completa: {TARGET_PER_CLASS} muestras")
+                    recording_class = None
 
             # Teclas
             key = cv2.waitKey(1) & 0xFF
@@ -146,16 +189,52 @@ def main():
                 break
 
             elif key == ord(' '):  # ESPACIO
-                paused = not paused
-                print(f"{'Pausado' if paused else 'Reanudado'}")
+                if countdown_active:
+                    # Cancelar countdown
+                    countdown_active = False
+                    countdown_target_class = None
+                    print("  Countdown cancelado")
+                elif recording_class is not None:
+                    # Parar grabación
+                    print(f"  >> Parado: {CLASES[recording_class]}")
+                    recording_class = None
+                else:
+                    # Toggle pausa
+                    paused = not paused
+                    print(f"{'Pausado' if paused else 'Reanudado'}")
 
             elif key in [ord(str(k)) for k in CLASES.keys()]:
                 cls = int(chr(key))
+
+                if countdown_active:
+                    # Si hay countdown activo y presiona otra tecla, cancelar e iniciar nuevo
+                    if cls != countdown_target_class:
+                        countdown_active = False
+                        countdown_target_class = None
+                    else:
+                        # Misma tecla durante countdown -> cancelar
+                        countdown_active = False
+                        countdown_target_class = None
+                        print("  Countdown cancelado")
+                        continue
+
                 if class_counts[cls] >= TARGET_PER_CLASS:
                     print(f"  Clase {cls} ya completa ({TARGET_PER_CLASS}). Elige otra.")
+                    continue
+
+                if recording_class == cls:
+                    # Misma clase grabando -> parar
+                    print(f"  >> Parado: {CLASES[cls]}")
+                    recording_class = None
                 else:
-                    recording_class = cls
-                    print(f"  >> Grabando clase {cls}: {CLASES[cls]} (mantén la tecla)")
+                    # Iniciar countdown para nueva clase
+                    countdown_active = True
+                    countdown_start = time.time()
+                    countdown_target_class = cls
+                    if recording_class is not None:
+                        print(f"  >> Cambiando de {CLASES[recording_class]} a {CLASES[cls]}")
+                        recording_class = None
+                    print(f"  >> Countdown {COUNTDOWN_SECONDS}s para: {CLASES[cls]}")
 
     finally:
         cap.release()
