@@ -1,10 +1,10 @@
 """
-Script de limpieza del dataset propio (solo captura_int1.csv).
+Script de limpieza del dataset propio v2 (6 clases).
 
 Uso:
     python src/limpiar_dataset.py
 
-Lee: dataset/captura_int1.csv
+Lee: dataset/captura_int1_v2.csv
 Escribe: dataset/keypoints_ergonomia.csv
 
 Limpieza:
@@ -19,15 +19,16 @@ import pandas as pd
 import numpy as np
 
 DATASET_DIR = Path(__file__).parent.parent / "dataset"
-INPUT_FILE = "captura_int1.csv"
+INPUT_FILE = "captura_int1_v2.csv"
 OUTPUT_FILE = "keypoints_ergonomia.csv"
 
 CLASES = {
     0: "POSTURA_ERGUIDA",
     1: "POSTURA_ENCORVADA",
-    2: "ESTIRAMIENTO_CUELLO",
-    3: "ESTIRAMIENTO_BRAZOS_ARRIBA",
-    4: "APERTURA_PECTORAL",
+    2: "CUELLO_IZQ",
+    3: "CUELLO_DER",
+    4: "ESTIRAMIENTO_BRAZOS_ARRIBA",
+    5: "APERTURA_PECTORAL",
 }
 
 
@@ -59,9 +60,9 @@ def main():
     if removed_nan > 0:
         print(f"  Eliminadas {removed_nan} filas con NaN en features")
 
-    # Verificar labels válidos (0-4)
+    # Verificar labels válidos (0-5)
     before_label = len(df)
-    df = df[df["label"].isin([0, 1, 2, 3, 4])]
+    df = df[df["label"].isin(list(CLASES.keys()))]
     removed_label = before_label - len(df)
     if removed_label > 0:
         print(f"  Eliminadas {removed_label} filas con label inválido")
