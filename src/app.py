@@ -5,10 +5,10 @@ Uso:
     streamlit run src/app.py
 
 Componentes:
-- Columna izq: Video webcam con overlay de esqueleto y predicción
+- Columna izq: Video webcam con overlay de esqueleto y predicción (fragment para ~10 FPS UI)
 - Columna der: Dashboard con métricas, alertas y modo Pausa Activa
 
-Arquitectura: Hilo de fondo para captura continua + placeholders actualizados por st_autorefresh
+Arquitectura: @st.fragment para video + hilo de fondo captura continua (~30 FPS)
 """
 
 import sys
@@ -63,9 +63,6 @@ MODEL_PATH = Path(__file__).parent.parent / "modelos" / "clasificador_mlp.joblib
 SMOOTH_WINDOW = 7
 CONF_THRESHOLD = 0.75
 
-# Intervalo de actualización UI (ms)
-UI_REFRESH_MS = 100
-
 
 @st.cache_resource
 def load_model():
@@ -107,12 +104,11 @@ def format_time(seconds):
 
 
 class VideoCaptureThread:
-    """Hilo de captura de video continuo."""
+    """Hilo de captura de video continuo (~30 FPS)."""
 
     def __init__(self):
         # Usar DirectShow en Windows para evitar errores MSMF
         self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-        # Configurar buffer pequeño para menor latencia
         self.cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         self.running = False
         self.thread = None
@@ -152,7 +148,6 @@ class VideoCaptureThread:
             if not ret:
                 consecutive_failures += 1
                 if consecutive_failures >= max_failures:
-                    # Reintentar reconectar cámara
                     self.cap.release()
                     time.sleep(0.5)
                     self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
@@ -231,6 +226,50 @@ def init_session_state():
             st.session_state[key] = val
 
 
+# ============================================================
+# FRAGMENT: Video en tiempo real (se actualiza independientemente)
+# ============================================================
+@st.fragment(run_every=0.1)  # 100ms = 10 FPS UI update
+def video_fragment(video_thread, metric_erguida, metric_encorvada, alert_placeholder,
+                   pose_placeholder, conf_placeholder, prob_bars):
+    """Fragment que actualiza solo el video y métricas relacionadas."""
+    frame_rgb, feats, smooth_pred, smooth_conf, proba = video_thread.get_latest()
+
+    current_time = time.time()
+    dt = current_time - st.session_state.last_frame_time
+    st.session_state.last_frame_time = current_time
+
+    # Actualizar contadores y buffer con predicción suavizada
+    if smooth_pred is not None:
+        st.session_state.pred_buffer.append(smooth_pred)
+        if smooth_pred == 0:
+            st.session_state.time_erguida += dt
+        elif smooth_pred == 1:
+            st.session_state.time_encorvada += dt
+
+    # Actualizar placeholders del fragment
+    if frame_rgb is not None:
+        st.image(frame_rgb, channels="RGB", width='stretch')
+
+    metric_erguida.metric("✅ Postura Erguida", format_time(st.session_state.time_erguida))
+    metric_encorvada.metric("⚠️ Mala Postura", format_time(st.session_state.time_encorvada))
+
+    if smooth_pred == 1 and st.session_state.time_encorvada > 10:
+        alert_placeholder.error("⚠️ **ALERTA: Postura encorvada sostenida** — Endereza la espalda")
+    elif smooth_pred == 1:
+        alert_placeholder.warning("⚠ Postura encorvada detectada")
+    else:
+        alert_placeholder.empty()
+
+    if smooth_pred is not None:
+        pose_placeholder.markdown(f"## {CLASES[smooth_pred]}")
+        conf_placeholder.markdown(f"Confianza suavizada: **{smooth_conf:.0%}**")
+
+    if proba is not None:
+        prob_df = pd.DataFrame({"Clase": CLASE_NAMES, "Probabilidad": proba})
+        prob_bars.bar_chart(prob_df.set_index("Clase"))
+
+
 def main():
     # Título
     st.markdown("""
@@ -261,11 +300,7 @@ def main():
     # Layout: 2 columnas
     col_video, col_dashboard = st.columns([3, 2], gap="large")
 
-    # Placeholders
-    with col_video:
-        st.markdown("### 📹 Video en tiempo real")
-        video_placeholder = st.empty()
-
+    # Placeholders en columna dashboard
     with col_dashboard:
         st.markdown("### 📊 Dashboard de Ergonomía")
 
@@ -332,55 +367,13 @@ def main():
             icon = "✅" if done else "⬜"
             st.markdown(f"{icon} {CLASES[cls_idx]}")
 
-    # Obtener frame más reciente del hilo
-    frame_rgb, feats, smooth_pred, smooth_conf, proba = video_thread.get_latest()
-
-    current_time = time.time()
-    dt = current_time - st.session_state.last_frame_time
-    st.session_state.last_frame_time = current_time
-
-    # Actualizar contadores y buffer con predicción suavizada
-    if smooth_pred is not None:
-        st.session_state.pred_buffer.append(smooth_pred)
-        if smooth_pred == 0:
-            st.session_state.time_erguida += dt
-        elif smooth_pred == 1:
-            st.session_state.time_encorvada += dt
-
-    # Actualizar UI
-    if frame_rgb is not None:
-        video_placeholder.image(frame_rgb, channels="RGB", width='stretch')
-
-    metric_erguida.metric("✅ Postura Erguida", format_time(st.session_state.time_erguida))
-    metric_encorvada.metric("⚠️ Mala Postura", format_time(st.session_state.time_encorvada))
-
-    if smooth_pred == 1 and st.session_state.time_encorvada > 10:
-        alert_placeholder.error("⚠️ **ALERTA: Postura encorvada sostenida** — Endereza la espalda")
-    elif smooth_pred == 1:
-        alert_placeholder.warning("⚠ Postura encorvada detectada")
-    else:
-        alert_placeholder.empty()
-
-    if smooth_pred is not None:
-        pose_placeholder.markdown(f"## {CLASES[smooth_pred]}")
-        conf_placeholder.markdown(f"Confianza suavizada: **{smooth_conf:.0%}**")
-
-    if proba is not None:
-        prob_df = pd.DataFrame({"Clase": CLASE_NAMES, "Probabilidad": proba})
-        prob_bars.bar_chart(prob_df.set_index("Clase"))
-
-    # Auto-refresh cada 100ms
-    st_autorefresh(interval=UI_REFRESH_MS, key="video_refresh")
-
-
-# Compatibilidad con streamlit < 1.30 (st_autorefresh agregado en 1.30)
-try:
-    from streamlit import st_autorefresh
-except ImportError:
-    def st_autorefresh(interval, key=None):
-        """Fallback para versiones antiguas."""
-        time.sleep(interval / 1000)
-        st.rerun()
+    # Renderizar fragment de video en columna izquierda (se actualiza cada 100ms sin recargar página)
+    with col_video:
+        st.markdown("### 📹 Video en tiempo real")
+        video_fragment(
+            video_thread, metric_erguida, metric_encorvada, alert_placeholder,
+            pose_placeholder, conf_placeholder, prob_bars
+        )
 
 
 if __name__ == "__main__":
