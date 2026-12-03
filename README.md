@@ -219,9 +219,3 @@ Daniel Colmenares, Jenny Candelo, Isabella Quintero
 Curso de aprendizaje automático, Maestría en IA y Ciencia de Datos, UAO 2026
 
 **Stack:** YOLO11-Pose (Ultralytics) · scikit-learn · PyQt6 · OpenCV · PyTorch CUDA 12.8
-
----
-
-## Licencia
-
-Proyecto académico — Maestría en Visión por Computador / Producción de VFX con IA.
