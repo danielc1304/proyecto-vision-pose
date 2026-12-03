@@ -397,6 +397,13 @@ class VideoStreamManager:
         self._camera_error = None
         self._smoother.reset()
 
+        # En macOS: abrir/cerrar cámara en hilo principal PRIMERO para trigger diálogo de permisos
+        # AVFoundation requiere esto; si se abre en worker thread, falla sin pedir permiso
+        if IS_MACOS:
+            _trigger_cap = cv2.VideoCapture(self.camera_index, cv2.CAP_AVFOUNDATION)
+            if _trigger_cap.isOpened():
+                _trigger_cap.release()
+
         # Abrir, leer y liberar la cámara siempre dentro del mismo hilo worker
         # (evita bloqueos de COM STA / DirectShow en PyQt6 y Streamlit).
         self._init_event = threading.Event()
