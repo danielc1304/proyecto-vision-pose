@@ -99,8 +99,11 @@ def augment_keypoints(X, y, n_augment=3, noise_std=0.02, rotate_max_deg=5, scale
         scale = np.random.uniform(1 - scale_range, 1 + scale_range)
         X_copy *= scale
         
-        # 4. Espejado horizontal (50% de las muestras)
-        mirror_mask = np.random.random(N) < 0.5
+        # 4. Espejado horizontal (50% de las muestras) - EXCLUIR clases de cuello (2, 3)
+        # El mirroring cambia cuello IZQ <-> DER, lo que confunde al modelo
+        # Solo aplicar mirroring a clases simétricas: 0, 1, 4, 5
+        mirrorable_mask = ~np.isin(y, [2, 3])  # True para clases que SÍ se pueden espejar
+        mirror_mask = (np.random.random(N) < 0.5) & mirrorable_mask
         
         if np.any(mirror_mask):
             X_mirror = X_copy[mirror_mask].copy()
@@ -114,7 +117,7 @@ def augment_keypoints(X, y, n_augment=3, noise_std=0.02, rotate_max_deg=5, scale
             
             X_copy[mirror_mask] = X_mirror
             
-            # Ajustar labels para clases que cambian con espejo
+            # Ajustar labels para clases que cambian con espejo (solo 0,1,4,5 se mantienen, 2<->3 no aplica)
             y_mirror = y[mirror_mask].copy()
             for old, new in mirror_label_map.items():
                 y_mirror[y_mirror == old] = new
