@@ -2,11 +2,9 @@
 
 Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo real vía webcam y guiar pausas activas con ejercicios de estiramiento. Proyecto final de **Visión por Computador (Maestría)** — Opción C: YOLO Pose + MLP.
 
-![Python](https://img.shields.io/badge/Python-3.11-blue) ![PyTorch](https://img.shields.io/badge/PyTorch-2.12_CUDA_12.8-red) ![PyQt6](https://img.shields.io/badge/PyQt6-6.6-green) ![YOLO11](https://img.shields.io/badge/YOLO11n--Pose-Ultralytics-orange) ![scikit-learn](https://img.shields.io/badge/scikit--learn-MLP-yellow)
-
 ---
 
-## 🎯 Funcionalidades
+## Funcionalidades
 
 ### Monitor de Ergonomía (Siempre activo)
 - **Video en tiempo real** 640×480 @ 30 FPS con esqueleto 11 keypoints
@@ -27,7 +25,7 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 
 ---
 
-## 🏗️ Arquitectura (Clave para Windows)
+## Arquitectura (Clave para Windows)
 
 ```
 ┌──────────────────┐     get_latest()      ┌────────────────────────────┐
@@ -59,7 +57,7 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 
 ---
 
-## 🧠 Modelo (MLP + YOLO11-Pose)
+## Modelo (MLP + YOLO11-Pose)
 
 | Componente | Detalle |
 |------------|---------|
@@ -73,7 +71,7 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 
 ---
 
-## 🚀 Instalación y Ejecución
+## Instalación y Ejecución
 
 ### Requisitos
 - Windows 10/11 · Python 3.11 · Webcam
@@ -102,14 +100,13 @@ Los launchers usan la ruta absoluta al `python.exe` del venv → funcionan en cu
 
 ---
 
-## 📁 Estructura del Proyecto
+## Estructura del Proyecto
 
 ```
 proyecto-vision-pose/
 ├── app_pyqt.py                 # UI principal (MainWindow, QTimer, ModelLoaderThread)
 ├── lanzar_app.bat / .sh        # Launchers multiplataforma
 ├── requirements.txt            # Dependencias pip
-├── info_proyecto.md            # Handoff técnico para siguiente agente
 ├── yolo11n-pose.pt             # Modelo YOLO11n-Pose (6.2 MB)
 ├── modelos/
 │   └── clasificador_mlp_v2.joblib   # MLP entrenado (Pipeline sklearn)
@@ -128,7 +125,7 @@ proyecto-vision-pose/
 
 ---
 
-## 🔬 Pipeline de Datos (Frame a Frame)
+## Pipeline de Datos (Frame a Frame)
 
 ```
 Webcam (640×480 @30 FPS, MJPG)
@@ -152,7 +149,7 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ---
 
-## ⚙️ Decisiones de Arquitectura Críticas
+## Decisiones de Arquitectura Críticas
 
 | Decisión | Por qué |
 |----------|---------|
@@ -167,7 +164,7 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ---
 
-## 📊 Resultados del Modelo
+## Resultados del Modelo
 
 | Métrica | Valor |
 |---------|-------|
@@ -184,7 +181,7 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ---
 
-## 📈 Data Augmentation
+## Data Augmentation
 
 | Técnica | Parámetros |
 |---------|------------|
@@ -197,7 +194,7 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ---
 
-## 🛠️ Scripts de Desarrollo
+## Scripts de Desarrollo
 
 ```bash
 # Capturar nuevo dataset (60 muestras/clase)
@@ -215,20 +212,16 @@ venv\Scripts\python.exe src\utils_pose.py
 
 ---
 
-## 📚 Documentación Adicional
+## Créditos
 
-- **`info_proyecto.md`** — Handoff técnico completo para siguiente agente
-- **`RESUMEN_TECNICO_PROYECTO.md`** — En `Documents/Maestría/Machine Learning/Proyecto Final/` — Arquitectura, pipeline, decisiones, lessons learned
+Daniel Colmenares, Jenny Candelo, Isabella Quintero
 
----
+Curso de aprendizaje automático, Maestría en IA y Ciencia de Datos, UAO 2026
 
-## 👥 Créditos
-
-**Integrante 1 (GPU/Entrenamiento/Host):** Daniel — Arquitectura PyQt6, entrenamiento MLP, dataset, deployment
 **Stack:** YOLO11-Pose (Ultralytics) · scikit-learn · PyQt6 · OpenCV · PyTorch CUDA 12.8
 
 ---
 
-## 📄 Licencia
+## Licencia
 
 Proyecto académico — Maestría en Visión por Computador / Producción de VFX con IA.

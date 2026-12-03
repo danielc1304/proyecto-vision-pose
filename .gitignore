@@ -27,6 +27,7 @@ resultados/*.txt
 # Hermes/Agents
 .claude/
 .agents/
+info_proyecto.md
 
 # OS
 .DS_Store
