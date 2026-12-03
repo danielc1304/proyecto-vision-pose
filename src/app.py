@@ -7,10 +7,13 @@ Uso:
 Componentes:
 - Columna izq: Video webcam con overlay de esqueleto y predicción
 - Columna der: Dashboard con métricas, alertas y modo Pausa Activa
+
+Arquitectura: Hilo de fondo para captura continua + placeholders actualizados por st_autorefresh
 """
 
 import sys
 import time
+import threading
 from pathlib import Path
 from collections import deque
 
@@ -55,11 +58,13 @@ PAUSA_SEQUENCE = [2, 3, 4]  # Cuello, Brazos arriba, Apertura pectoral
 PAUSA_DURATION = 5  # segundos por ejercicio
 
 MODEL_PATH = Path(__file__).parent.parent / "modelos" / "clasificador_mlp.joblib"
-YOLO_MODEL = "yolo11n-pose.pt"
 
 # Suavizado temporal
 SMOOTH_WINDOW = 7
 CONF_THRESHOLD = 0.75
+
+# Intervalo de actualización UI (ms)
+UI_REFRESH_MS = 100
 
 
 @st.cache_resource
@@ -88,7 +93,6 @@ def smooth_prediction(buffer, new_pred, new_conf):
         buffer.append(new_pred)
     if len(buffer) == 0:
         return None, 0.0
-    # Moda
     values, counts = np.unique(list(buffer), return_counts=True)
     smooth_pred = int(values[np.argmax(counts)])
     smooth_conf = counts.max() / len(buffer)
@@ -100,6 +104,116 @@ def format_time(seconds):
     m = int(seconds // 60)
     s = int(seconds % 60)
     return f"{m:02d}:{s:02d}"
+
+
+class VideoCaptureThread:
+    """Hilo de captura de video continuo."""
+
+    def __init__(self):
+        self.cap = cv2.VideoCapture(0)
+        self.running = False
+        self.thread = None
+        self.latest_frame = None
+        self.latest_feats = None
+        self.latest_pred = None
+        self.latest_conf = 0.0
+        self.latest_proba = None
+        self.lock = threading.Lock()
+        self.mlp_model = None
+        self.yolo_model = None
+
+    def start(self, mlp_model, yolo_model):
+        if self.running:
+            return
+        self.mlp_model = mlp_model
+        self.yolo_model = yolo_model
+        self.running = True
+        self.thread = threading.Thread(target=self._capture_loop, daemon=True)
+        self.thread.start()
+
+    def stop(self):
+        self.running = False
+        if self.thread:
+            self.thread.join(timeout=1.0)
+        if self.cap.isOpened():
+            self.cap.release()
+
+    def _capture_loop(self):
+        pred_buffer = deque(maxlen=SMOOTH_WINDOW)
+        last_time = time.time()
+
+        while self.running:
+            ret, frame = self.cap.read()
+            if not ret:
+                time.sleep(0.01)
+                continue
+
+            # Inferencia
+            feats = extract_and_normalize(frame, conf_threshold=0.5)
+
+            smooth_pred = None
+            smooth_conf = 0.0
+            proba = None
+
+            if feats is not None:
+                pred, conf, proba = predict_pose(self.mlp_model, feats)
+                smooth_pred, smooth_conf = smooth_prediction(pred_buffer, pred, conf)
+
+                # Dibujar esqueleto
+                kpts_xy = feats.reshape(11, 2)
+                frame = draw_skeleton(frame, kpts_xy)
+
+                # Overlay predicción
+                if smooth_pred is not None:
+                    label = CLASES[smooth_pred]
+                    color_bgr = tuple(int(COLORS[smooth_pred].lstrip('#')[i:i+2], 16) for i in (0, 2, 4))
+                    cv2.putText(frame, f"{label} ({smooth_conf:.0%})", (10, 40),
+                                cv2.FONT_HERSHEY_SIMPLEX, 1, color_bgr, 2)
+
+            # Convertir a RGB
+            frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+            # Guardar con lock
+            with self.lock:
+                self.latest_frame = frame_rgb
+                self.latest_feats = feats
+                self.latest_pred = smooth_pred
+                self.latest_conf = smooth_conf
+                self.latest_proba = proba
+
+            # Control de FPS ~30
+            elapsed = time.time() - last_time
+            sleep_time = max(0.033 - elapsed, 0)
+            time.sleep(sleep_time)
+            last_time = time.time()
+
+    def get_latest(self):
+        with self.lock:
+            return (
+                self.latest_frame,
+                self.latest_feats,
+                self.latest_pred,
+                self.latest_conf,
+                self.latest_proba
+            )
+
+
+def init_session_state():
+    """Inicializa estado de sesión."""
+    defaults = {
+        "pred_buffer": deque(maxlen=SMOOTH_WINDOW),
+        "time_erguida": 0.0,
+        "time_encorvada": 0.0,
+        "last_frame_time": time.time(),
+        "pausa_activa": False,
+        "pausa_step": 0,
+        "pausa_start": 0.0,
+        "pausa_completed": [False, False, False],
+        "video_thread": None,
+    }
+    for key, val in defaults.items():
+        if key not in st.session_state:
+            st.session_state[key] = val
 
 
 def main():
@@ -119,22 +233,15 @@ def main():
         yolo_model = load_yolo()
 
     # Estado de sesión
-    if "pred_buffer" not in st.session_state:
-        st.session_state.pred_buffer = deque(maxlen=SMOOTH_WINDOW)
-    if "time_erguida" not in st.session_state:
-        st.session_state.time_erguida = 0.0
-    if "time_encorvada" not in st.session_state:
-        st.session_state.time_encorvada = 0.0
-    if "last_frame_time" not in st.session_state:
-        st.session_state.last_frame_time = time.time()
-    if "pausa_activa" not in st.session_state:
-        st.session_state.pausa_activa = False
-    if "pausa_step" not in st.session_state:
-        st.session_state.pausa_step = 0
-    if "pausa_start" not in st.session_state:
-        st.session_state.pausa_start = 0.0
-    if "pausa_completed" not in st.session_state:
-        st.session_state.pausa_completed = [False, False, False]
+    init_session_state()
+
+    # Iniciar hilo de video si no está corriendo
+    if st.session_state.video_thread is None:
+        thread = VideoCaptureThread()
+        thread.start(mlp_model, yolo_model)
+        st.session_state.video_thread = thread
+
+    video_thread = st.session_state.video_thread
 
     # Layout: 2 columnas
     col_video, col_dashboard = st.columns([3, 2], gap="large")
@@ -143,32 +250,26 @@ def main():
     with col_video:
         st.markdown("### 📹 Video en tiempo real")
         video_placeholder = st.empty()
-        pred_placeholder = st.empty()
 
     with col_dashboard:
         st.markdown("### 📊 Dashboard de Ergonomía")
 
-        # Métricas principales
         met1, met2 = st.columns(2)
         with met1:
             metric_erguida = st.metric("✅ Postura Erguida", "00:00")
         with met2:
             metric_encorvada = st.metric("⚠️ Mala Postura", "00:00")
 
-        # Alerta visual
         alert_placeholder = st.empty()
 
-        # Predicción actual
         st.markdown("---")
         st.markdown("#### 🎯 Pose Actual")
         pose_placeholder = st.empty()
         conf_placeholder = st.empty()
 
-        # Barras de probabilidad
         st.markdown("#### 📈 Confianza por Clase")
         prob_bars = st.empty()
 
-        # Modo Pausa Activa
         st.markdown("---")
         st.markdown("### 🧘 Pausa Activa Guiada")
 
@@ -180,21 +281,17 @@ def main():
                 st.session_state.pausa_completed = [False, False, False]
                 st.rerun()
         else:
-            # Mostrar ejercicio actual
             if st.session_state.pausa_step < len(PAUSA_SEQUENCE):
                 current_class = PAUSA_SEQUENCE[st.session_state.pausa_step]
                 current_name = CLASES[current_class]
 
                 st.markdown(f"#### Ejercicio {st.session_state.pausa_step + 1}/3: **{current_name}**")
 
-                # Progreso
                 elapsed = time.time() - st.session_state.pausa_start
                 progress = min(elapsed / PAUSA_DURATION, 1.0)
 
                 prog_bar = st.progress(progress, text=f"Mantén la pose: {format_time(elapsed)} / {PAUSA_DURATION}s")
 
-                # Verificar si se está haciendo la pose correcta (suavizada)
-                # Usamos la predicción suavizada del buffer
                 if st.session_state.pred_buffer:
                     smooth_pred = int(np.bincount(list(st.session_state.pred_buffer)).argmax())
                     if smooth_pred == current_class:
@@ -204,110 +301,71 @@ def main():
                     st.markdown(f"**Estado:** {status_text}")
 
                 if progress >= 1.0:
-                    # Ejercicio completado
                     st.session_state.pausa_completed[st.session_state.pausa_step] = True
                     st.session_state.pausa_step += 1
                     st.session_state.pausa_start = time.time()
                     st.rerun()
-
             else:
-                # Pausa completada
                 st.success("🎉 ¡Pausa Activa completada! Buen trabajo.")
                 if st.button("Volver al Monitoreo", use_container_width=True):
                     st.session_state.pausa_activa = False
                     st.rerun()
 
-        # Checklist de ejercicios
         st.markdown("**Progreso:**")
         for i, cls_idx in enumerate(PAUSA_SEQUENCE):
             done = st.session_state.pausa_completed[i] if i < len(st.session_state.pausa_completed) else False
             icon = "✅" if done else "⬜"
             st.markdown(f"{icon} {CLASES[cls_idx]}")
 
-    # Loop de video (se ejecuta en cada rerun de Streamlit)
-    cap = cv2.VideoCapture(0)
-    if not cap.isOpened():
-        st.error("No se pudo acceder a la webcam")
-        return
-
-    ret, frame = cap.read()
-    cap.release()
-
-    if not ret:
-        st.warning("Frame vacío")
-        return
-
-    # Inferencia
-    feats = extract_and_normalize(frame, conf_threshold=0.5)
+    # Obtener frame más reciente del hilo
+    frame_rgb, feats, smooth_pred, smooth_conf, proba = video_thread.get_latest()
 
     current_time = time.time()
     dt = current_time - st.session_state.last_frame_time
     st.session_state.last_frame_time = current_time
 
-    # Acumular tiempo de postura (usando predicción suavizada)
-    if feats is not None:
-        pred, conf, proba = predict_pose(mlp_model, feats)
-
-        # Suavizado
-        smooth_pred, smooth_conf = smooth_prediction(
-            st.session_state.pred_buffer, pred, conf
-        )
-
-        # Actualizar contadores de tiempo
-        if smooth_pred is not None:
-            if smooth_pred == 0:  # Erguida
-                st.session_state.time_erguida += dt
-            elif smooth_pred == 1:  # Encorvada
-                st.session_state.time_encorvada += dt
-
-        # Dibujar esqueleto
-        kpts_xy = feats.reshape(11, 2)
-        frame = draw_skeleton(frame, kpts_xy)
-
-        # Overlay predicción en frame
-        if smooth_pred is not None:
-            label = CLASES[smooth_pred]
-            color_bgr = tuple(int(COLORS[smooth_pred].lstrip('#')[i:i+2], 16) for i in (0, 2, 4))
-            cv2.putText(frame, f"{label} ({smooth_conf:.0%})", (10, 40),
-                        cv2.FONT_HERSHEY_SIMPLEX, 1, color_bgr, 2)
-
-        # Convertir BGR a RGB para Streamlit
-        frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        video_placeholder.image(frame_rgb, channels="RGB", use_column_width=True)
-
-        # Dashboard updates
-        metric_erguida.metric("✅ Postura Erguida", format_time(st.session_state.time_erguida))
-        metric_encorvada.metric("⚠️ Mala Postura", format_time(st.session_state.time_encorvada))
-
-        # Alerta visual si encorvada sostenida
-        if smooth_pred == 1 and st.session_state.time_encorvada > 10:
-            alert_placeholder.error("⚠️ **ALERTA: Postura encorvada sostenida** — Endereza la espalda")
+    # Actualizar contadores y buffer con predicción suavizada
+    if smooth_pred is not None:
+        st.session_state.pred_buffer.append(smooth_pred)
+        if smooth_pred == 0:
+            st.session_state.time_erguida += dt
         elif smooth_pred == 1:
-            alert_placeholder.warning("⚠ Postura encorvada detectada")
-        else:
-            alert_placeholder.empty()
+            st.session_state.time_encorvada += dt
 
-        # Pose actual
-        if smooth_pred is not None:
-            pose_placeholder.markdown(f"## {CLASES[smooth_pred]}")
-            conf_placeholder.markdown(f"Confianza suavizada: **{smooth_conf:.0%}**")
+    # Actualizar UI
+    if frame_rgb is not None:
+        video_placeholder.image(frame_rgb, channels="RGB", width='stretch')
 
-        # Barras de probabilidad
-        if feats is not None:
-            _, _, proba = predict_pose(mlp_model, feats)
-            prob_df = pd.DataFrame({
-                "Clase": CLASE_NAMES,
-                "Probabilidad": proba
-            })
-            prob_bars.bar_chart(prob_df.set_index("Clase"))
+    metric_erguida.metric("✅ Postura Erguida", format_time(st.session_state.time_erguida))
+    metric_encorvada.metric("⚠️ Mala Postura", format_time(st.session_state.time_encorvada))
 
+    if smooth_pred == 1 and st.session_state.time_encorvada > 10:
+        alert_placeholder.error("⚠️ **ALERTA: Postura encorvada sostenida** — Endereza la espalda")
+    elif smooth_pred == 1:
+        alert_placeholder.warning("⚠ Postura encorvada detectada")
     else:
-        video_placeholder.image(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), channels="RGB", use_column_width=True)
-        pred_placeholder.markdown("**Sin detección de persona**")
+        alert_placeholder.empty()
 
-    # Auto-refresh para video en vivo
-    time.sleep(0.03)  # ~30 FPS target
-    st.rerun()
+    if smooth_pred is not None:
+        pose_placeholder.markdown(f"## {CLASES[smooth_pred]}")
+        conf_placeholder.markdown(f"Confianza suavizada: **{smooth_conf:.0%}**")
+
+    if proba is not None:
+        prob_df = pd.DataFrame({"Clase": CLASE_NAMES, "Probabilidad": proba})
+        prob_bars.bar_chart(prob_df.set_index("Clase"))
+
+    # Auto-refresh cada 100ms
+    st_autorefresh(interval=UI_REFRESH_MS, key="video_refresh")
+
+
+# Compatibilidad con streamlit < 1.30 (st_autorefresh agregado en 1.30)
+try:
+    from streamlit import st_autorefresh
+except ImportError:
+    def st_autorefresh(interval, key=None):
+        """Fallback para versiones antiguas."""
+        time.sleep(interval / 1000)
+        st.rerun()
 
 
 if __name__ == "__main__":
