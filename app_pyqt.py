@@ -145,7 +145,7 @@ class VideoCaptureThread(QThread):
 
             frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-            # Actualizar contadores de tiempo
+            # Actualizar contadores de tiempo - usar tiempo real
             current_time = time.time()
             dt = current_time - self.last_frame_time
             self.last_frame_time = current_time
@@ -156,29 +156,41 @@ class VideoCaptureThread(QThread):
                 elif smooth_pred == 1:
                     self.time_encorvada += dt
 
-            # Lógica pausa activa - SOLO acumular tiempo si se sostiene la pose correcta
+            # Lógica pausa activa - USAR TIEMPO REAL ABSOLUTO
             pausa_step = self.pausa_step
             pausa_progress = 0.0
-            pausa_accumulated = 0.0
             if self.pausa_activa and self.pausa_step < 4:
                 target_pose = PAUSA_SEQUENCE[self.pausa_step]
-                # Solo acumular si la pose detectada coincide con la objetivo
-                if smooth_pred == target_pose:
-                    if not hasattr(self, '_pausa_accumulated'):
-                        self._pausa_accumulated = 0.0
-                    self._pausa_accumulated += dt
-                else:
-                    # Si no coincide, no se acumula (pero no se resetea, solo pausa)
-                    if not hasattr(self, '_pausa_accumulated'):
-                        self._pausa_accumulated = 0.0
+                current_time = time.time()
                 
-                pausa_accumulated = getattr(self, '_pausa_accumulated', 0.0)
+                # Usar timestamp absoluto para el progreso de pausa
+                if not hasattr(self, '_pausa_pose_start_time'):
+                    self._pausa_pose_start_time = None
+                
+                if smooth_pred == target_pose:
+                    # Pose correcta: iniciar o continuar contador
+                    if self._pausa_pose_start_time is None:
+                        self._pausa_pose_start_time = current_time
+                    # Progreso = tiempo real transcurrido sosteniendo la pose
+                    pausa_accumulated = current_time - self._pausa_pose_start_time
+                else:
+                    # Pose incorrecta: resetear temporizador
+                    self._pausa_pose_start_time = None
+                    pausa_accumulated = 0.0
+                
                 pausa_progress = min(pausa_accumulated / PAUSA_DURATION, 1.0)
                 
                 if pausa_progress >= 1.0:
                     self.pausa_completed[self.pausa_step] = True
                     self.pausa_step += 1
-                    self._pausa_accumulated = 0.0  # Reset para siguiente ejercicio
+                    self._pausa_pose_start_time = None  # Reset para siguiente ejercicio
+
+            # Actualizar contadores de tiempo postura general
+            if smooth_pred is not None:
+                if smooth_pred == 0:
+                    self.time_erguida += dt
+                elif smooth_pred == 1:
+                    self.time_encorvada += dt
 
             # Emitir TODO el estado
             pred_emit = smooth_pred if smooth_pred is not None else -1
@@ -247,6 +259,9 @@ class MainWindow(QMainWindow):
         self._stable_pred = -1
         self._pred_stable_count = 0
         self._pred_stable_threshold = 3  # Frames consecutivos para confirmar
+        
+        # Estado para pausa activa UI
+        self._last_pred = -1
 
         self.init_ui()
         self.apply_styles()
@@ -517,6 +532,9 @@ class MainWindow(QMainWindow):
                 self.pose_label.setText(CLASES[smooth_pred])
                 self.pose_label.setStyleSheet(f"color: {COLORS_HEX[smooth_pred]}; padding: 10px;")
                 self.conf_label.setText(f"Confianza suavizada: {smooth_conf:.0%}")
+                
+                # Actualizar _last_pred para pausa activa UI
+                self._last_pred = smooth_pred
         else:
             # No hay detección - resetear estabilidad pero NO cambiar label inmediatamente
             self._pred_stable_count = 0
