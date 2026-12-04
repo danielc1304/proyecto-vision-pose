@@ -143,7 +143,7 @@ Cada integrante genera su propio dataset en su PC y **envía su CSV a Daniel** (
 
 - Si es la primera vez, crea el venv e instala dependencias automáticamente
 - Ejecuta la captura (6 clases × 60 muestras)
-- Al final te indica la ruta de tu CSV: `dataset\captura_v2.csv`
+- Al final te indica la ruta de tu CSV: `dataset\captura_<YYYYMMDD_HHMMSS>.csv`
 - **Envía ese archivo a Daniel**
 
 **Manual (cualquier OS):**
@@ -155,8 +155,6 @@ venv\python.exe src\captura_dataset_v2.py
 # macOS / Linux
 venv/bin/python src/captura_dataset_v2.py
 ```
-
-Opcionalmente con `--user <nombre>` guarda en `dataset/user_<nombre>/captura_v2.csv`.
 
 ### 2. Fusión y reentrenamiento (Daniel / integrante 1)
 
