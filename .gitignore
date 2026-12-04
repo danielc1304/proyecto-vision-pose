@@ -9,6 +9,9 @@ __pycache__/
 
 # Modelos pesados (se descargan automáticamente)
 *.pt
+# ONNX models para CPU compat (se versionan en rama cpu-compat)
+!yolo11n-pose_480x360.onnx
+!yolo11n-pose_480x360_int8.onnx
 *.onnx
 *.engine
 
