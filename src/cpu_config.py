@@ -422,7 +422,6 @@ def quantize_onnx_int8(
         model_input=model_path,
         model_output=output_path,
         weight_type=QuantType.QInt8,
-        optimize_model=True,
     )
     
     return output_path
