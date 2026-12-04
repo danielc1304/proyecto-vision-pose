@@ -13,11 +13,9 @@ __pycache__/
 *.engine
 
 # Datos y resultados locales
-# Ignorar dataset consolidado (se genera al fusionar)
-dataset/keypoints_ergonomia.csv
-# Permitir datasets por usuario (se suben al repo)
-!dataset/user_*/
-dataset/user_*/captura_v2.csv
+# Datasets de captura: se comparten por fuera de git, nunca se commitean
+dataset/*.csv
+dataset/user_*/
 modelos/*.joblib
 resultados/*.png
 resultados/*.txt

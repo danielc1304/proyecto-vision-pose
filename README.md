@@ -142,24 +142,26 @@ Cada integrante genera su propio dataset en su PC y **envía su CSV a Daniel** (
 **Windows (recomendado):** doble clic en `capturar_muestras.bat` en la raíz del repo.
 
 - Si es la primera vez, crea el venv e instala dependencias automáticamente
-- Pide tu nombre y ejecuta la captura (6 clases × 60 muestras)
-- Al final te indica la ruta exacta de tu CSV: `dataset\user_<nombre>\captura_v2.csv`
+- Ejecuta la captura (6 clases × 60 muestras)
+- Al final te indica la ruta de tu CSV: `dataset\captura_v2.csv`
 - **Envía ese archivo a Daniel**
 
 **Manual (cualquier OS):**
 
 ```bash
 # Windows
-venv\python.exe src\captura_dataset_v2.py --user daniel
+venv\python.exe src\captura_dataset_v2.py
 
 # macOS / Linux
-venv/bin/python src/captura_dataset_v2.py --user daniel
+venv/bin/python src/captura_dataset_v2.py
 ```
+
+Opcionalmente con `--user <nombre>` guarda en `dataset/user_<nombre>/captura_v2.csv`.
 
 ### 2. Fusión y reentrenamiento (Daniel / integrante 1)
 
 ```bash
-# Colocar los CSVs recibidos en dataset/ (cualquier nombre o subcarpeta)
+# Colocar los CSVs recibidos en dataset/ (cualquier nombre: captura_*.csv)
 # El entrenamiento los combina automáticamente: no hace falta fusionar nada
 
 # Windows:
@@ -170,8 +172,6 @@ venv/bin/python src/entrenar_mlp_v2.py
 # Commit nuevo modelo
 git add modelos/clasificador_mlp_v2.joblib resultados/ && git commit -m "model: reentrenado con dataset multi-usuario" && git push
 ```
-
-Opcional: `venv\python.exe src\fusionar_usuarios.py` genera `dataset/keypoints_ergonomia.csv` con reportes de balance (por usuario × clase), pero el entrenamiento ya combina todo solo.
 
 ### 3. El modelo actualizado queda en `modelos/clasificador_mlp_v2.joblib`
 
@@ -189,20 +189,12 @@ proyecto-vision-pose/
 ├── modelos/
 │   └── clasificador_mlp_v2.joblib   # MLP entrenado (Pipeline sklearn)
 ├── dataset/
-│   ├── keypoints_ergonomia.csv    # Dataset consolidado (generado al fusionar, gitignored)
-│   ├── user_daniel/
-│   │   └── captura_v2.csv         # Dataset Daniel (local, gitignored)
-│   ├── user_jenny/
-│   │   └── captura_v2.csv         # Dataset Jenny (local, gitignored)
-│   └── user_isabella/
-│       └── captura_v2.csv         # Dataset Isabella (local, gitignored)
+│   └── captura_*.csv           # CSVs timestamped de cada corrida (gitignored)
 ├── src/
 │   ├── pose_monitor.py           # LÓGICA CENTRAL (VideoStreamManager, ErgonomicsTracker, PoseSmoother)
 │   ├── utils_pose.py             # Extracción/normalización keypoints YOLO
-│   ├── captura_dataset_v2.py     # Captura interactiva 6 clases (--user)
-│   ├── fusionar_usuarios.py      # Fusiona user_* → keypoints_ergonomia.csv
+│   ├── captura_dataset_v2.py     # Captura interactiva 6 clases (sin args)
 │   ├── entrenar_mlp_v2.py        # Entrenamiento + augmentation selectivo
-│   ├── limpiar_dataset.py        # Limpieza CSV (legacy single-user)
 │   └── app.py                    # Legacy Streamlit (no usar)
 └── tests/
     └── test_app_and_logic.py     # Tests unitarios básicos
@@ -283,12 +275,12 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 ## Scripts de Desarrollo
 
 ```bash
-# Captura dataset (cada integrante con su nombre)
+# Captura dataset (cada integrante en su PC)
 # Windows (recomendado): doble clic en capturar_muestras.bat
 # Manual:
-venv\python.exe src\captura_dataset_v2.py --user daniel
+venv\python.exe src\captura_dataset_v2.py
 # macOS / Linux:
-venv/bin/python src/captura_dataset_v2.py --user daniel
+venv/bin/python src/captura_dataset_v2.py
 
 # Entrenar modelo (combina automáticamente todos los CSV de dataset/,
 # hace augmentation excluyendo mirror en cuello IZQ/DER)
@@ -296,12 +288,6 @@ venv/bin/python src/captura_dataset_v2.py --user daniel
 venv\python.exe src\entrenar_mlp_v2.py
 # macOS / Linux:
 venv/bin/python src/entrenar_mlp_v2.py
-
-# Opcional: reporte de fusión/balance (no es necesario para entrenar)
-# Windows:
-venv\python.exe src\fusionar_usuarios.py
-# macOS / Linux:
-venv/bin/python src/fusionar_usuarios.py
 
 # Test rápido utils_pose (webcam + esqueleto)
 # Windows:

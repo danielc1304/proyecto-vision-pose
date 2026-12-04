@@ -1,11 +1,13 @@
 """
-Script de captura de dataset MEJORADO - 6 clases con cuello IZQ/DER separado.
-Soporte multi-usuario: python src/captura_dataset_v2.py --user nombre
+Script de captura de dataset - 6 clases con cuello IZQ/DER separado.
 
 Uso:
-    python src/captura_dataset_v2.py --user daniel
-    python src/captura_dataset_v2.py --user jenny
-    python src/captura_dataset_v2.py --user isabella
+    python src/captura_dataset_v2.py
+
+Cada corrida genera un CSV nuevo e unico en dataset/:
+    dataset/captura_<YYYYMMDD_HHMMSS>.csv
+Correr varias veces acumula varios CSV sin sobreescribir ninguno.
+Al terminar, enviar el CSV a Daniel para que combine todos y entrene.
 
 Clases (6 total):
     0: POSTURA_ERGUIDA
@@ -23,7 +25,7 @@ Controles:
 
 import sys
 import time
-import argparse
+from datetime import datetime
 from pathlib import Path
 import cv2
 import numpy as np
@@ -52,9 +54,18 @@ CONF_THRESHOLD = 0.5
 COUNTDOWN_SECONDS = 3
 
 
-def get_output_path(user: str) -> Path:
-    """Ruta de salida por usuario: dataset/user_<name>/captura_v2.csv"""
-    return Path(__file__).parent.parent / "dataset" / f"user_{user}" / "captura_v2.csv"
+def get_output_path() -> Path:
+    """Ruta de salida unica por corrida: dataset/captura_<YYYYMMDD_HHMMSS>.csv.
+    Si ya existe (re-corrida en el mismo segundo), agrega sufijo _2, _3, ..."""
+    base = Path(__file__).parent.parent / "dataset"
+    base.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    path = base / f"captura_{timestamp}.csv"
+    suffix = 2
+    while path.exists():
+        path = base / f"captura_{timestamp}_{suffix}.csv"
+        suffix += 1
+    return path
 
 
 def open_camera():
@@ -80,16 +91,9 @@ def open_camera():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Captura dataset 6 clases - multi-usuario")
-    parser.add_argument("--user", type=str, required=True, help="Nombre de usuario (ej: daniel, jenny, isabella)")
-    args = parser.parse_args()
+    output_csv = get_output_path()
 
-    user = args.user.lower().strip()
-    output_csv = get_output_path(user)
-    output_csv.parent.mkdir(parents=True, exist_ok=True)
-
-    print(f"Usuario: {user}")
-    print(f"Salida: {output_csv}")
+    print(f"Salida: {output_csv.resolve()}")
     print("Cargando YOLO Pose...")
     get_pose_model()
     print("Modelo listo.")
@@ -97,14 +101,14 @@ def main():
     cap = open_camera()
     if cap is None:
         print("ERROR: No se pudo abrir la webcam. Verifica que no esté en uso por otra app.")
-        return
+        sys.exit(1)
 
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_FPS, 30)
 
-    window_name = f"Captura Dataset v2 - Usuario: {user}"
+    window_name = "Captura Dataset v2"
     cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
     cv2.resizeWindow(window_name, 960, 720)
     # Forzar foco en la ventana
@@ -190,7 +194,7 @@ def main():
                 cv2.putText(display_frame, "PAUSADO - ESPACIO para continuar", (10, 250),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
 
-            cv2.imshow(f"Captura Dataset v2 - Usuario: {user}", display_frame)
+            cv2.imshow(window_name, display_frame)
 
             # Guardar muestra
             if recording_class is not None and feats is not None and not countdown_active:
@@ -259,7 +263,8 @@ def main():
         print("\n" + "=" * 62)
         print("CAPTURA GUARDADA")
         print(f"  Archivo: {output_csv.resolve()}")
-        print("  ENVIA este CSV a Daniel para fusionarlo y reentrenar el modelo.")
+        print("  ENVIA este CSV a Daniel para reentrenar el modelo.")
+        print("  El entrenamiento combina automaticamente todos los CSV de dataset/.")
         print("=" * 62)
         print(f"  Total muestras: {len(df)}")
         for k, v in CLASES.items():
@@ -267,6 +272,7 @@ def main():
             print(f"  [{k}] {v}: {cnt}")
     else:
         print("\nNo se grabaron muestras. No se genero ningun CSV.")
+        sys.exit(1)
 
 
 if __name__ == "__main__":
