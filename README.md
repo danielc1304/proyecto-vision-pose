@@ -123,7 +123,7 @@ Los launchers usan la ruta absoluta al `python` del venv → funcionan en cualqu
 
 ---
 
-### 🍎 Específico macOS (Apple Silicon)
+### Específico macOS (Apple Silicon)
 
 - **GPU**: Usa **Metal Performance Shaders (MPS)** automáticamente — 2-3× más rápido que CPU
 - **Cámara**: Backend **AVFoundation** nativo (pide permiso en primer lanzamiento → *Preferencias del Sistema → Privacidad y seguridad → Cámara*)
