@@ -256,13 +256,17 @@ def main():
         feat_cols = [f"feat_{i}" for i in range(22)]
         df = df[feat_cols + ["label"]]
         df.to_csv(output_csv, index=False)
-        print(f"\nGuardado: {output_csv}")
+        print("\n" + "=" * 62)
+        print("CAPTURA GUARDADA")
+        print(f"  Archivo: {output_csv.resolve()}")
+        print("  ENVIA este CSV a Daniel para fusionarlo y reentrenar el modelo.")
+        print("=" * 62)
         print(f"  Total muestras: {len(df)}")
         for k, v in CLASES.items():
             cnt = class_counts[k]
             print(f"  [{k}] {v}: {cnt}")
     else:
-        print("\nNo se grabaron muestras.")
+        print("\nNo se grabaron muestras. No se genero ningun CSV.")
 
 
 if __name__ == "__main__":
