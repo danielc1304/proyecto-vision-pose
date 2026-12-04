@@ -18,20 +18,12 @@ REM 1. Verificar que estamos en la carpeta del repo
 set REPO_DIR=%~dp0
 cd /d "%REPO_DIR%"
 
-if not exist ".git" (
-    echo [ERROR] No se detecta repositorio Git en esta carpeta.
-    echo [ERROR] Asegúrate de haber clonado el repo primero:
-    echo [ERROR]   git clone https://github.com/danielc1304/proyecto-vision-pose.git
-    pause
-    exit /b 1
-)
-
-echo [OK] Repositorio Git detectado.
+echo [OK] Repositorio detectado.
 echo.
 
 REM 2. Verificar/Crear entorno virtual
 if not exist "venv" (
-    echo [INFO] Creando entorno virtual (venv)..."
+    echo [INFO] Creando entorno virtual (venv)...
     python -m venv venv
     if errorlevel 1 (
         echo [ERROR] No se pudo crear el entorno virtual.
@@ -47,7 +39,7 @@ if not exist "venv" (
 echo.
 
 REM 3. Instalar dependencias
-echo [INFO] Instalando dependencias (puede tardar 1-2 minutos)..."
+echo [INFO] Instalando dependencias (puede tardar 1-2 minutos)...
 call venv\Scripts\pip install -r requirements.txt
 if errorlevel 1 (
     echo [ERROR] Falló la instalación de dependencias base.
@@ -58,14 +50,14 @@ echo [OK] Dependencias base instaladas.
 
 echo.
 
-REM 4. Instalar PyTorch con CUDA (para RTX 5070 / GPU NVIDIA)
-echo [INFO] Instalando PyTorch con CUDA 12.8 (RTX 5070)..."
-call venv\Scripts\pip install --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu128
+REM 4. Instalar PyTorch (CPU por defecto, compatible con cualquier PC)
+echo [INFO] Instalando PyTorch (versión CPU - funciona en cualquier PC sin GPU NVIDIA)...
+call venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 if errorlevel 1 (
-    echo [ADVERTENCIA] Falló la instalación de PyTorch CUDA."
-    echo [ADVERTENCIA] Se intentará usar CPU (más lento)."
+    echo [ADVERTENCIA] Falló la instalación de PyTorch CPU.
+    echo [ADVERTENCIA] La app funcionará pero más lento.
 ) else (
-    echo [OK] PyTorch CUDA instalado.
+    echo [OK] PyTorch CPU instalado (funciona en cualquier hardware).
 )
 
 echo.
@@ -75,49 +67,49 @@ echo =====================================================================
 echo.
 echo Clases a capturar:
 echo   [0] POSTURA_ERGUIDA        - Espalda recta, cabeza centrada
-echo   [1] POSTURA_ENCORVADA      - Cabeza adelantada, hombros caídos
+echo   [1] POSTURA_ENCORVADA      - Cabeza adelantada, hombros caidos
 echo   [2] CUELLO_IZQ             - Inclinar cabeza hacia hombro IZQUIERDO
 echo   [3] CUELLO_DER             - Inclinar cabeza hacia hombro DERECHO
 echo   [4] ESTIRAMIENTO_BRAZOS_ARRIBA - Brazos extendidos verticalmente
-echo   [5] APERTURA_PECTORAL      - Manos detrás nuca, codos abiertos
+echo   [5] APERTURA_PECTORAL      - Manos detras nuca, codos abiertos
 echo.
-echo Meta: 60 muestras por clase = 360 totales (aprox. 5-10 min)"
+echo Meta: 60 muestras por clase = 360 totales (aprox. 5-10 min)
 echo.
 
 REM 5. Pedir nombre de usuario
-set /p USER_NAME="Escribe tu nombre de usuario (ej: jenny, isabella): "
+set /p USER_NAME="Escribe tu nombre de usuario (ej: jenny, isabella, daniel): "
 
 if "!USER_NAME!"=="" (
-    echo [ERROR] Nombre de usuario vacío. Intenta de nuevo.
+    echo [ERROR] Nombre de usuario vacio. Intenta de nuevo.
     pause
     exit /b 1
 )
 
-REM Normalizar a minúsculas
+REM Normalizar a minusculas
 for %%a in ("!USER_NAME!") do set USER_NAME=%%~na
 echo.
 echo [INFO] Usuario: !USER_NAME!
-echo [INFO] Se guardará en: dataset/user_!USER_NAME!/captura_v2.csv
+echo [INFO] Se guardara en: dataset/user_!USER_NAME!/captura_v2.csv
 echo.
 
 echo CONTROLES DE CAPTURA:
-echo   - Teclas 0-5: Iniciar/parar grabación de esa clase
-echo   - ESPACIO: Pausar/Reanudar / Parar grabación actual
+echo   - Teclas 0-5: Iniciar/parar grabacion de esa clase
+echo   - ESPACIO: Pausar/Reanudar / Parar grabacion actual
 echo   - Q / ESC: Salir y guardar CSV
-echo   - Countdown de 3 segundos antes de cada grabación
+echo   - Countdown de 3 segundos antes de cada grabacion
 echo.
 echo Presiona ENTER para iniciar la captura...
 pause >nul
 
 REM 6. Ejecutar captura
 echo.
-echo [INFO] Iniciando captura de dataset para !USER_NAME!..."
+echo [INFO] Iniciando captura de dataset para !USER_NAME!...
 echo.
 venv\Scripts\python.exe src\captura_dataset_v2.py --user !USER_NAME!
 
 if errorlevel 1 (
     echo.
-    echo [ERROR] La captura falló o fue cancelada.
+    echo [ERROR] La captura fallo o fue cancelada.
     pause
     exit /b 1
 )
@@ -128,19 +120,19 @@ echo  CAPTURA COMPLETADA - PREPARANDO PARA SUBIR CAMBIOS
 echo =====================================================================
 echo.
 
-REM 7. Verificar que se generó el archivo
+REM 7. Verificar que se genero el archivo
 set USER_CSV=dataset\user_!USER_NAME!\captura_v2.csv
 if not exist "!USER_CSV!" (
-    echo [ERROR] No se encontró el archivo generado: !USER_CSV!
+    echo [ERROR] No se encontro el archivo generado: !USER_CSV!
     pause
     exit /b 1
 )
 
 echo [OK] Archivo generado: !USER_CSV!
 
-REM 8. Configurar Git (si no está configurado)
+REM 8. Configurar Git (si no esta configurado)
 echo.
-echo [INFO] Configurando Git..."
+echo [INFO] Configurando Git...
 git config user.name "!USER_NAME!" 2>nul
 git config user.email "!USER_NAME!@uao.edu.co" 2>nul
 
@@ -151,34 +143,34 @@ set BRANCH_NAME=!BRANCH_NAME: =0!
 echo [INFO] Creando rama: !BRANCH_NAME!
 git checkout -b !BRANCH_NAME!
 if errorlevel 1 (
-    echo [ERROR] No se pudo crear la rama. ¿Ya existe?"
+    echo [ERROR] No se pudo crear la rama. ¿Ya existe?
     pause
     exit /b 1
 )
 
-echo [INFO] Agregando archivos..."
+echo [INFO] Agregando archivos...
 git add "!USER_CSV!"
 
-echo [INFO] Haciendo commit..."
+echo [INFO] Haciendo commit...
 git commit -m "dataset: agregar muestras !USER_NAME! (360 muestras, 6 clases)"
 if errorlevel 1 (
-    echo [ERROR] No se pudo hacer commit. ¿Hay cambios?"
+    echo [ERROR] No se pudo hacer commit. ¿Hay cambios?
     pause
     exit /b 1
 )
 
-echo [INFO] Subiendo rama a GitHub..."
+echo [INFO] Subiendo rama a GitHub...
 git push origin !BRANCH_NAME!
 if errorlevel 1 (
     echo.
-    echo [ERROR] No se pudo hacer push."
-    echo [ERROR] Posibles causas:"
-    echo [ERROR]   - No tienes permisos de escritura en el repo (normal)"
-    echo [ERROR]   - Necesitas autenticarte con GitHub (token/SSH)"
+    echo [ERROR] No se pudo hacer push.
+    echo [ERROR] Posibles causas:
+    echo [ERROR]   - No tienes permisos de escritura en el repo (normal)
+    echo [ERROR]   - Necesitas autenticarte con GitHub (token/SSH)
     echo.
-    echo [INFO] Tu rama está creada localmente: !BRANCH_NAME!"
-    echo [INFO] Puedes intentar manualmente:"
-    echo [INFO]   git push origin !BRANCH_NAME!"
+    echo [INFO] Tu rama esta creada localmente: !BRANCH_NAME!
+    echo [INFO] Puedes intentar manualmente:
+    echo [INFO]   git push origin !BRANCH_NAME!
     echo.
     pause
     exit /b 1
@@ -186,23 +178,23 @@ if errorlevel 1 (
 
 echo.
 echo =====================================================================
-echo  ¡ÉXITO! TUS DATOS HAN SIDO SUBIDOS
+echo  EXITO! TUS DATOS HAN SIDO SUBIDOS
 echo =====================================================================
 echo.
 echo Rama creada: !BRANCH_NAME!
 echo Archivo: !USER_CSV!
 echo.
-echo PRÓXIMO PASO: CREAR PULL REQUEST
+echo PROXIMO PASO: CREAR PULL REQUEST
 echo 1. Abre en tu navegador: https://github.com/danielc1304/proyecto-vision-pose
-echo 2. Verás un banner amarillo: "!BRANCH_NAME! had recent pushes"
+echo 2. Veras un banner amarillo: "!BRANCH_NAME! had recent pushes"
 echo 3. Haz clic en "Compare & pull request"
-echo 4. Título: "Dataset: agregar muestras !USER_NAME!"
-echo 5. Descripción: "Mis 360 muestras (60/clase) para reentrenamiento multi-usuario"
+echo 4. Titulo: "Dataset: agregar muestras !USER_NAME!"
+echo 5. Descripcion: "Mis 360 muestras (60/clase) para reentrenamiento multi-usuario"
 echo 6. Haz clic en "Create pull request"
 echo.
-echo Daniel (integrante 1) revisará el PR, hará merge, fusionará datasets
-echo y reentrenará el modelo.
+echo Daniel (integrante 1) revisara el PR, hara merge, fusionara datasets
+echo y reentrenara el modelo.
 echo.
-echo ¡Gracias por tu contribución!
+echo ¡Gracias por tu contribucion!
 echo =====================================================================
 pause
