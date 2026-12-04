@@ -40,7 +40,7 @@ echo.
 
 REM 3. Instalar dependencias
 echo [INFO] Instalando dependencias (puede tardar 1-2 minutos)...
-call venv\Scripts\pip install -r requirements.txt
+call venv\python.exe -m pip install -r requirements.txt
 if errorlevel 1 (
     echo [ERROR] Falló la instalación de dependencias base.
     pause
@@ -51,11 +51,11 @@ echo [OK] Dependencias base instaladas.
 echo.
 
 REM 4. Instalar PyTorch (CPU por defecto, compatible con cualquier PC)
-echo [INFO] Instalando PyTorch (versión CPU - funciona en cualquier PC sin GPU NVIDIA)...
-call venv\Scripts\pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+echo [INFO] Instalando PyTorch (version CPU - funciona en cualquier PC sin GPU NVIDIA)...
+call venv\python.exe -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
 if errorlevel 1 (
     echo [ADVERTENCIA] Falló la instalación de PyTorch CPU.
-    echo [ADVERTENCIA] La app funcionará pero más lento.
+    echo [ADVERTENCIA] La app funcionara pero mas lento.
 ) else (
     echo [OK] PyTorch CPU instalado (funciona en cualquier hardware).
 )
@@ -105,11 +105,13 @@ REM 6. Ejecutar captura
 echo.
 echo [INFO] Iniciando captura de dataset para !USER_NAME!...
 echo.
-venv\Scripts\python.exe src\captura_dataset_v2.py --user !USER_NAME!
+REM Ejecutar captura mostrando salida de consola
+venv\python.exe -u src\captura_dataset_v2.py --user !USER_NAME!
 
 if errorlevel 1 (
     echo.
-    echo [ERROR] La captura fallo o fue cancelada.
+    echo [ERROR] La captura fallo o fue cancelada (codigo %errorlevel%).
+    echo [INFO] Revisa los mensajes arriba para ver que paso.
     pause
     exit /b 1
 )

@@ -57,6 +57,28 @@ def get_output_path(user: str) -> Path:
     return Path(__file__).parent.parent / "dataset" / f"user_{user}" / "captura_v2.csv"
 
 
+def open_camera():
+    """Abre la cámara probando múltiples backends (cross-platform)."""
+    # Probar backends en orden de preferencia
+    backends = []
+    if sys.platform == "win32":
+        backends.append(cv2.CAP_DSHOW)
+    backends.append(cv2.CAP_ANY)  # Default/auto
+    
+    for backend in backends:
+        cap = cv2.VideoCapture(0, backend)
+        if cap.isOpened():
+            # Test read
+            ret, _ = cap.read()
+            if ret:
+                print(f"[OK] Cámara abierta con backend {backend}")
+                return cap
+            cap.release()
+    
+    print("[ERROR] No se pudo abrir la cámara con ningún backend")
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description="Captura dataset 6 clases - multi-usuario")
     parser.add_argument("--user", type=str, required=True, help="Nombre de usuario (ej: daniel, jenny, isabella)")
@@ -72,18 +94,21 @@ def main():
     get_pose_model()
     print("Modelo listo.")
 
-    cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
+    cap = open_camera()
+    if cap is None:
+        print("ERROR: No se pudo abrir la webcam. Verifica que no esté en uso por otra app.")
+        return
+
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
     cap.set(cv2.CAP_PROP_FPS, 30)
 
-    if not cap.isOpened():
-        print("ERROR: No se pudo abrir la webcam")
-        return
-
-    cv2.namedWindow(f"Captura Dataset v2 - Usuario: {user}", cv2.WINDOW_NORMAL)
-    cv2.resizeWindow(f"Captura Dataset v2 - Usuario: {user}", 960, 720)
+    window_name = f"Captura Dataset v2 - Usuario: {user}"
+    cv2.namedWindow(window_name, cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(window_name, 960, 720)
+    # Forzar foco en la ventana
+    cv2.waitKey(100)
 
     samples = []
     class_counts = {k: 0 for k in CLASES.keys()}
