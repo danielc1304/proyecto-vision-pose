@@ -67,7 +67,7 @@ Aplicación de escritorio nativa (**PyQt6**) para monitorizar postura en tiempo 
 | **Features** | 11 keypoints upper-body → centrado hombros + escalado distancia hombros → **vector 22D** |
 | **Clasificador** | MLP `hidden_layer_sizes=(128,64)` + `StandardScaler` (scikit-learn Pipeline) |
 | **Clases** | 6 (cuello split IZQ/DER para UX pausa activa) |
-| **Dataset** | 360 muestras (60/clase · 1 usuario) |
+| **Dataset** | Multi-usuario: 360 muestras/usuario (60/clase · 6 clases) → fusionado → augmentado |
 | **Augmentation** | Ruido σ=0.015 · Rotación ±3° · Escala ±8% · **Sin espejado en clases 2,3 (cuello)** |
 | **Resultados** | **100% accuracy** (72/72 test) · CV 99.94% · Recall cuello IZQ/DER = 1.00 |
 
@@ -133,6 +133,53 @@ Los launchers usan la ruta absoluta al `python` del venv → funcionan en cualqu
 
 ---
 
+## Flujo Multi-Usuario (Dataset Colaborativo)
+
+Cada integrante genera su propio dataset y lo sube al repo. Luego se fusiona y reentrena.
+
+### 1. Captura de datos (cada integrante)
+
+```bash
+# Windows
+venv\Scripts\python.exe src\captura_dataset_v2.py --user daniel
+venv\Scripts\python.exe src\captura_dataset_v2.py --user jenny
+venv\Scripts\python.exe src\captura_dataset_v2.py --user isabella
+
+# macOS / Linux
+venv/bin/python src/captura_dataset_v2.py --user daniel
+venv/bin/python src/captura_dataset_v2.py --user jenny
+venv/bin/python src/captura_dataset_v2.py --user isabella
+```
+
+- Guarda en `dataset/user_<nombre>/captura_v2.csv` (60 muestras/clase, 360 total)
+- Hacer commit y push: `git add dataset/user_<nombre>/ && git commit -m "dataset: agregar muestras <nombre>" && git push`
+
+### 2. Fusión y reentrenamiento (Daniel / integrante 1)
+
+```bash
+# Pull datasets de compañeros
+git pull
+
+# Fusionar todos los user_* en dataset consolidado
+# Windows:
+venv\Scripts\python.exe src\fusionar_usuarios.py
+# macOS / Linux:
+venv/bin/python src/fusionar_usuarios.py
+
+# Reentrenar modelo con augmentation (excluye mirror en cuello IZQ/DER)
+# Windows:
+venv\Scripts\python.exe src\entrenar_mlp_v2.py
+# macOS / Linux:
+venv/bin/python src/entrenar_mlp_v2.py
+
+# Commit nuevo modelo
+git add modelos/clasificador_mlp_v2.joblib resultados/ && git commit -m "model: reentrenado con dataset multi-usuario" && git push
+```
+
+### 3. El modelo actualizado queda en `modelos/clasificador_mlp_v2.joblib`
+
+---
+
 ## Estructura del Proyecto
 
 ```
@@ -144,13 +191,20 @@ proyecto-vision-pose/
 ├── modelos/
 │   └── clasificador_mlp_v2.joblib   # MLP entrenado (Pipeline sklearn)
 ├── dataset/
-│   └── keypoints_ergonomia.csv    # 360 muestras × 23 columnas
+│   ├── keypoints_ergonomia.csv    # Dataset consolidado (generado al fusionar)
+│   ├── user_daniel/
+│   │   └── captura_v2.csv         # Dataset Daniel (subido al repo)
+│   ├── user_jenny/
+│   │   └── captura_v2.csv         # Dataset Jenny (subido al repo)
+│   └── user_isabella/
+│       └── captura_v2.csv         # Dataset Isabella (subido al repo)
 ├── src/
 │   ├── pose_monitor.py           # LÓGICA CENTRAL (VideoStreamManager, ErgonomicsTracker, PoseSmoother)
 │   ├── utils_pose.py             # Extracción/normalización keypoints YOLO
-│   ├── captura_dataset_v2.py     # Captura interactiva 6 clases
+│   ├── captura_dataset_v2.py     # Captura interactiva 6 clases (--user)
+│   ├── fusionar_usuarios.py      # Fusiona user_* → keypoints_ergonomia.csv
 │   ├── entrenar_mlp_v2.py        # Entrenamiento + augmentation selectivo
-│   ├── limpiar_dataset.py        # Limpieza CSV
+│   ├── limpiar_dataset.py        # Limpieza CSV (legacy single-user)
 │   └── app.py                    # Legacy Streamlit (no usar)
 └── tests/
     └── test_app_and_logic.py     # Tests unitarios básicos
@@ -231,19 +285,24 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 ## Scripts de Desarrollo
 
 ```bash
-# Capturar nuevo dataset (60 muestras/clase)
+# Captura dataset (cada integrante con su nombre)
 # Windows:
-venv\Scripts\python.exe src\captura_dataset_v2.py
-# macOS / Linux:
-venv/bin/python src/captura_dataset_v2.py
+venv\Scripts\python.exe src\captura_dataset_v2.py --user daniel
+venv\Scripts\python.exe src\captura_dataset_v2.py --user jenny
+venv\Scripts\python.exe src\captura_dataset_v2.py --user isabella
 
-# Limpiar dataset (quita NaN, balancea)
+# macOS / Linux:
+venv/bin/python src/captura_dataset_v2.py --user daniel
+venv/bin/python src/captura_dataset_v2.py --user jenny
+venv/bin/python src/captura_dataset_v2.py --user isabella
+
+# Fusionar datasets multi-usuario (después de git pull)
 # Windows:
-venv\Scripts\python.exe src\limpiar_dataset.py
+venv\Scripts\python.exe src\fusionar_usuarios.py
 # macOS / Linux:
-venv/bin/python src/limpiar_dataset.py
+venv/bin/python src/fusionar_usuarios.py
 
-# Entrenar modelo (con augmentation selectivo)
+# Entrenar modelo con augmentation (excluye mirror en cuello IZQ/DER)
 # Windows:
 venv\Scripts\python.exe src\entrenar_mlp_v2.py
 # macOS / Linux:

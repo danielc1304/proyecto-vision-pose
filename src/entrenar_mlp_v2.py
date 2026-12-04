@@ -28,7 +28,7 @@ DATASET_DIR = Path(__file__).parent.parent / "dataset"
 MODELOS_DIR = Path(__file__).parent.parent / "modelos"
 RESULTADOS_DIR = Path(__file__).parent.parent / "resultados"
 
-INPUT_CSV = "captura_int1_v2.csv"  # Dataset v2 con 6 clases
+INPUT_CSV = "keypoints_ergonomia.csv"  # Dataset fusionado multi-usuario
 MODEL_FILE = "clasificador_mlp_v2.joblib"
 CONF_MATRIX_PNG = "conf_matrix_v2.png"
 REPORTE_TXT = "reporte_metricas_v2.txt"

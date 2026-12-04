@@ -1,8 +1,11 @@
 """
 Script de captura de dataset MEJORADO - 6 clases con cuello IZQ/DER separado.
+Soporte multi-usuario: python src/captura_dataset_v2.py --user nombre
 
 Uso:
-    python src/captura_dataset_v2.py
+    python src/captura_dataset_v2.py --user daniel
+    python src/captura_dataset_v2.py --user jenny
+    python src/captura_dataset_v2.py --user isabella
 
 Clases (6 total):
     0: POSTURA_ERGUIDA
@@ -20,6 +23,7 @@ Controles:
 
 import sys
 import time
+import argparse
 from pathlib import Path
 import cv2
 import numpy as np
@@ -43,13 +47,27 @@ COLORS = {
     4: (255, 0, 255), 5: (0, 255, 255),
 }
 
-OUTPUT_CSV = Path(__file__).parent.parent / "dataset" / "captura_int1_v2.csv"
-TARGET_PER_CLASS = 60  # Más samples por clase
+TARGET_PER_CLASS = 60
 CONF_THRESHOLD = 0.5
 COUNTDOWN_SECONDS = 3
 
 
+def get_output_path(user: str) -> Path:
+    """Ruta de salida por usuario: dataset/user_<name>/captura_v2.csv"""
+    return Path(__file__).parent.parent / "dataset" / f"user_{user}" / "captura_v2.csv"
+
+
 def main():
+    parser = argparse.ArgumentParser(description="Captura dataset 6 clases - multi-usuario")
+    parser.add_argument("--user", type=str, required=True, help="Nombre de usuario (ej: daniel, jenny, isabella)")
+    args = parser.parse_args()
+
+    user = args.user.lower().strip()
+    output_csv = get_output_path(user)
+    output_csv.parent.mkdir(parents=True, exist_ok=True)
+
+    print(f"Usuario: {user}")
+    print(f"Salida: {output_csv}")
     print("Cargando YOLO Pose...")
     get_pose_model()
     print("Modelo listo.")
@@ -64,8 +82,8 @@ def main():
         print("ERROR: No se pudo abrir la webcam")
         return
 
-    cv2.namedWindow("Captura Dataset v2 (6 clases)", cv2.WINDOW_NORMAL)
-    cv2.resizeWindow("Captura Dataset v2 (6 clases)", 960, 720)
+    cv2.namedWindow(f"Captura Dataset v2 - Usuario: {user}", cv2.WINDOW_NORMAL)
+    cv2.resizeWindow(f"Captura Dataset v2 - Usuario: {user}", 960, 720)
 
     samples = []
     class_counts = {k: 0 for k in CLASES.keys()}
@@ -81,8 +99,7 @@ def main():
     print("  [ESPACIO] Pausar/Reanudar / Parar grabación")
     print("  [Q/ESC]   Salir y guardar")
     print(f"\nMeta: {TARGET_PER_CLASS} muestras por clase ({TARGET_PER_CLASS * 6} total)")
-    print(f"Countdown: {COUNTDOWN_SECONDS}s antes de empezar a grabar")
-    print(f"Salida: {OUTPUT_CSV}\n")
+    print(f"Countdown: {COUNTDOWN_SECONDS}s antes de empezar a grabar\n")
 
     try:
         while True:
@@ -122,7 +139,7 @@ def main():
                     cv2.addWeighted(overlay, 0.7, display_frame, 0.3, 0, display_frame)
                     cv2.putText(display_frame, count_text, (cx, cy),
                                 cv2.FONT_HERSHEY_SIMPLEX, 5, (0, 255, 255), 10)
-                    prep_text = f"Prepárate: {CLASES[countdown_target_class]}"
+                    prep_text = f"Preparate: {CLASES[countdown_target_class]}"
                     prep_size = cv2.getTextSize(prep_text, cv2.FONT_HERSHEY_SIMPLEX, 1, 2)[0]
                     px = display_frame.shape[1] // 2 - prep_size[0] // 2
                     cv2.putText(display_frame, prep_text, (px, cy - 80),
@@ -148,7 +165,7 @@ def main():
                 cv2.putText(display_frame, "PAUSADO - ESPACIO para continuar", (10, 250),
                             cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 255), 2)
 
-            cv2.imshow("Captura Dataset v2 (6 clases)", display_frame)
+            cv2.imshow(f"Captura Dataset v2 - Usuario: {user}", display_frame)
 
             # Guardar muestra
             if recording_class is not None and feats is not None and not countdown_active:
@@ -213,9 +230,8 @@ def main():
         df = pd.DataFrame(samples)
         feat_cols = [f"feat_{i}" for i in range(22)]
         df = df[feat_cols + ["label"]]
-        OUTPUT_CSV.parent.mkdir(parents=True, exist_ok=True)
-        df.to_csv(OUTPUT_CSV, index=False)
-        print(f"\n✓ Guardado: {OUTPUT_CSV}")
+        df.to_csv(output_csv, index=False)
+        print(f"\nGuardado: {output_csv}")
         print(f"  Total muestras: {len(df)}")
         for k, v in CLASES.items():
             cnt = class_counts[k]
