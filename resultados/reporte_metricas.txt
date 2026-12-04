@@ -1,0 +1,13 @@
+Accuracy en test: 0.9000
+
+                            precision    recall  f1-score   support
+
+           POSTURA_ERGUIDA     1.0000    0.5000    0.6667        10
+         POSTURA_ENCORVADA     0.6667    1.0000    0.8000        10
+       ESTIRAMIENTO_CUELLO     1.0000    1.0000    1.0000        10
+ESTIRAMIENTO_BRAZOS_ARRIBA     1.0000    1.0000    1.0000        10
+         APERTURA_PECTORAL     1.0000    1.0000    1.0000        10
+
+                  accuracy                         0.9000        50
+                 macro avg     0.9333    0.9000    0.8933        50
+              weighted avg     0.9333    0.9000    0.8933        50
