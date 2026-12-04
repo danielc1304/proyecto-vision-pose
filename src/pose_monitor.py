@@ -17,7 +17,7 @@ import cv2
 import numpy as np
 import torch
 
-from utils_pose import draw_skeleton_on_frame, extract_pose_details
+from utils_pose import draw_skeleton_on_frame, extract_pose_details, get_cpu_config
 
 # Detectar macOS para backend de cámara y codecs
 IS_MACOS = platform.system() == "Darwin"
@@ -63,7 +63,7 @@ PAUSA_DURATION_SEC = 5.0
 DEFAULT_CONF_THRESHOLD = 0.55
 DEFAULT_SLOUCH_ALERT_SEC = 10.0
 
-BLACK_FRAME_RGB = np.zeros((480, 640, 3), dtype=np.uint8)
+BLACK_FRAME_RGB = None  # Se inicializa en __init__ según config
 
 
 class PoseSmoother:
@@ -208,7 +208,9 @@ def encode_jpeg(frame_rgb: np.ndarray, quality: int = 80) -> bytes:
 
 def warmup_yolo_model(yolo_model) -> None:
     """Ejecuta una inferencia dummy para compilar kernels CUDA antes de abrir la cámara."""
-    dummy = np.zeros((480, 640, 3), dtype=np.uint8)
+    from cpu_config import get_cpu_config
+    config = get_cpu_config()
+    dummy = np.zeros((config.input_resolution[1], config.input_resolution[0], 3), dtype=np.uint8)
     yolo_model(dummy, verbose=False, conf=0.5)
 
 
@@ -263,7 +265,11 @@ class VideoStreamManager:
         self.mlp_model = mlp_model
         self.yolo_model = yolo_model
         self.camera_index = 0
-        self.conf_threshold = DEFAULT_CONF_THRESHOLD
+        
+        # Cargar configuración CPU
+        self.config = get_cpu_config()
+        
+        self.conf_threshold = self.config.conf_threshold
 
         self._cap = None
         self._running = False
@@ -272,14 +278,26 @@ class VideoStreamManager:
         self._frame_cond = threading.Condition(self._lock)
         self._frame_seq = 0
 
+        # Frame negro según resolución configurada
+        global BLACK_FRAME_RGB
+        BLACK_FRAME_RGB = np.zeros(
+            (self.config.input_resolution[1], self.config.input_resolution[0], 3), 
+            dtype=np.uint8
+        )
+        
         self._latest_frame = BLACK_FRAME_RGB
-        self._latest_jpeg: bytes = encode_jpeg(BLACK_FRAME_RGB, quality=80)
+        self._latest_jpeg: bytes = encode_jpeg(BLACK_FRAME_RGB, quality=self.config.mjpeg_jpeg_quality)
         self._latest_pred: Optional[int] = None
         self._latest_conf: float = 0.0
         self._latest_proba: Optional[np.ndarray] = None
         self._fps: float = 0.0
         self._camera_error: Optional[str] = None
-        self._smoother = PoseSmoother(window=4, max_missed=2)
+        
+        # PoseSmoother con configuración
+        self._smoother = PoseSmoother(
+            window=self.config.smoother_window, 
+            max_missed=self.config.smoother_max_missed
+        )
 
         self._http_server: Optional[ThreadingHTTPServer] = None
         self._http_thread: Optional[threading.Thread] = None
@@ -422,6 +440,8 @@ class VideoStreamManager:
         self._cap = None
 
     def _capture_loop(self) -> None:
+        cfg = self.config
+        
         # Backend de cámara según SO: AVFoundation en macOS, DSHOW en Windows, default en Linux
         if IS_MACOS:
             cap = cv2.VideoCapture(self.camera_index, cv2.CAP_AVFOUNDATION)
@@ -439,7 +459,7 @@ class VideoStreamManager:
                     "Verifica que no esté en uso por otra aplicación."
                 )
                 self._latest_frame = BLACK_FRAME_RGB
-                self._latest_jpeg = encode_jpeg(BLACK_FRAME_RGB, quality=80)
+                self._latest_jpeg = encode_jpeg(BLACK_FRAME_RGB, quality=cfg.mjpeg_jpeg_quality)
                 self._latest_pred = None
                 self._latest_conf = 0.0
                 self._latest_proba = None
@@ -450,12 +470,12 @@ class VideoStreamManager:
             return
 
         # MJPG solo en Windows; en macOS/Linux dejar auto-negociación
-        if not IS_MACOS:
+        if cfg.force_mjpg_windows and not IS_MACOS:
             cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, 640)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, 480)
-        cap.set(cv2.CAP_PROP_FPS, 30)
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, cfg.camera_buffer_size)
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, cfg.input_resolution[0])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, cfg.input_resolution[1])
+        cap.set(cv2.CAP_PROP_FPS, cfg.camera_fps)
         self._cap = cap
         self._init_event.set()
 
@@ -483,8 +503,8 @@ class VideoStreamManager:
                 with self._lock:
                     conf_threshold = self.conf_threshold
 
-                # Ejecutar inferencia cada 2 frames y conservar el último estado válido
-                if frame_counter % 2 == 0:
+                # Ejecutar inferencia cada N frames (configurable) y conservar el último estado válido
+                if frame_counter % cfg.frame_skip == 0:
                     details = extract_pose_details(frame, conf_threshold=0.5, model=self.yolo_model)
                     if details is not None:
                         feats, raw_xy, raw_confs = details
@@ -526,7 +546,7 @@ class VideoStreamManager:
                         pausa_finished=self.tracker.pausa_finished,
                     )
 
-                if last_raw_xy is not None:
+                if last_raw_xy is not None and cfg.draw_skeleton:
                     frame = draw_skeleton_on_frame(frame, last_raw_xy, confs=last_raw_confs, conf_threshold=0.3)
 
                 if last_smooth_pred is not None:
@@ -538,7 +558,7 @@ class VideoStreamManager:
 
                 _draw_pausa_overlay(frame, tracker_snap, last_smooth_pred)
 
-                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+                ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, cfg.jpeg_quality])
                 jpeg_bytes = buf.tobytes() if ok else b""
                 frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
@@ -581,6 +601,9 @@ class VideoStreamManager:
 
 
 def get_compute_device_label() -> str:
+    from cpu_config import get_cpu_config
+    config = get_cpu_config()
+    
     import platform
     is_macos = platform.system() == "Darwin"
     is_apple_silicon = is_macos and platform.machine() == "arm64"
@@ -589,4 +612,6 @@ def get_compute_device_label() -> str:
         return "GPU MPS (Apple Silicon)"
     if torch.cuda.is_available():
         return f"GPU CUDA ({torch.cuda.get_device_name(0)})"
-    return "CPU"
+    if config.use_onnxruntime:
+        return "CPU (ONNX Runtime)"
+    return "CPU (PyTorch)"
