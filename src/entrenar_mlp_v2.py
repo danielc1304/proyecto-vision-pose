@@ -1,6 +1,10 @@
 """
 Script de reentrenamiento con Data Augmentation para 6 clases.
 
+Combina AUTOMÁTICAMENTE todos los CSV que haya en dataset/ (cualquier nombre,
+cualquier subcarpeta), los limpia, hace augmentation y entrena el modelo.
+No es necesario ejecutar fusionar_usuarios.py antes.
+
 Estrategia de augmentación sobre keypoints normalizados (22 features):
 1. Ruido gaussiano - simula variabilidad de detección
 2. Rotación ligera - simula inclinación cabeza/cuerpo
@@ -11,6 +15,11 @@ Estrategia de augmentación sobre keypoints normalizados (22 features):
 
 import sys
 from pathlib import Path
+
+# Evitar UnicodeEncodeError con caracteres como '✓' en consolas Windows (cp1252/cp850)
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 import numpy as np
 import pandas as pd
 import joblib
@@ -28,10 +37,15 @@ DATASET_DIR = Path(__file__).parent.parent / "dataset"
 MODELOS_DIR = Path(__file__).parent.parent / "modelos"
 RESULTADOS_DIR = Path(__file__).parent.parent / "resultados"
 
-INPUT_CSV = "keypoints_ergonomia.csv"  # Dataset fusionado multi-usuario
+# El entrenamiento combina TODOS los CSV que haya en dataset/ (cualquier nombre).
+# Se excluye el consolidado generado por fusionar_usuarios.py para no duplicar muestras.
+CONSOLIDADO_EXCLUIDO = "keypoints_ergonomia.csv"
 MODEL_FILE = "clasificador_mlp_v2.joblib"
 CONF_MATRIX_PNG = "conf_matrix_v2.png"
 REPORTE_TXT = "reporte_metricas_v2.txt"
+
+FEAT_COLS = [f"feat_{i}" for i in range(22)]
+REQUIRED_COLS = FEAT_COLS + ["label"]
 
 CLASES = {
     0: "POSTURA_ERGUIDA",
@@ -140,22 +154,67 @@ def augment_keypoints(X, y, n_augment=3, noise_std=0.02, rotate_max_deg=5, scale
 # ============================================================
 # ENTRENAMIENTO
 # ============================================================
+def find_dataset_csvs() -> list[Path]:
+    """Busca TODOS los CSV en dataset/ (cualquier nombre, cualquier subcarpeta).
+
+    Excluye el consolidado keypoints_ergonomia.csv para no duplicar muestras
+    si alguien ya ejecutó fusionar_usuarios.py.
+    """
+    if not DATASET_DIR.exists():
+        return []
+    csvs = sorted(DATASET_DIR.rglob("*.csv"))
+    return [p for p in csvs if p.name != CONSOLIDADO_EXCLUIDO]
+
+
 def load_data():
-    csv_path = DATASET_DIR / INPUT_CSV
-    if not csv_path.exists():
-        raise FileNotFoundError(f"No existe {csv_path}. Ejecuta captura_dataset_v2.py primero.")
+    csv_files = find_dataset_csvs()
+    if not csv_files:
+        raise FileNotFoundError(
+            f"No hay CSVs en {DATASET_DIR}. "
+            "Coloca ahí los captures (cualquier nombre) o ejecuta captura_dataset_v2.py."
+        )
 
-    df = pd.read_csv(csv_path)
-    feat_cols = [f"feat_{i}" for i in range(22)]
-    X = df[feat_cols].values
-    y = df["label"].values
+    dfs = []
+    print(f"CSVs encontrados en dataset/: {len(csv_files)}")
+    for csv_path in csv_files:
+        try:
+            df = pd.read_csv(csv_path)
+        except Exception as exc:
+            print(f"  [OMITIDO] {csv_path.name}: no se pudo leer ({exc})")
+            continue
+        missing = [c for c in REQUIRED_COLS if c not in df.columns]
+        if missing:
+            print(f"  [OMITIDO] {csv_path.name}: faltan columnas {missing}")
+            continue
+        rel = csv_path.relative_to(DATASET_DIR)
+        print(f"  [OK] {rel}: {len(df)} filas")
+        dfs.append(df[REQUIRED_COLS])
 
-    print(f"Dataset original: {X.shape[0]} muestras, {X.shape[1]} features")
+    if not dfs:
+        raise FileNotFoundError(
+            "Ningún CSV de dataset/ tiene el formato esperado (feat_0..feat_21 + label)."
+        )
+
+    df = pd.concat(dfs, ignore_index=True)
+    before = len(df)
+
+    # Limpieza: NaN, infinitos y labels inválidos
+    df = df.dropna(subset=FEAT_COLS)
+    df = df[~np.isinf(df[FEAT_COLS]).any(axis=1)]
+    df = df[df["label"].isin(CLASES.keys())]
+    removed = before - len(df)
+    if removed:
+        print(f"  Limpieza: eliminadas {removed} filas (NaN/inf/label inválido)")
+
+    X = df[FEAT_COLS].values
+    y = df["label"].astype(int).values
+
+    print(f"\nDataset combinado: {X.shape[0]} muestras, {X.shape[1]} features")
     for label in sorted(np.unique(y)):
         count = (y == label).sum()
         print(f"  Clase {label} ({CLASES[label]}): {count}")
 
-    return X, y, feat_cols
+    return X, y, FEAT_COLS
 
 
 def train_and_evaluate(X, y):

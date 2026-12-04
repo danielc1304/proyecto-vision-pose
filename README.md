@@ -91,10 +91,10 @@ cd proyecto-vision-pose
 
 # Crear entorno e instalar dependencias
 python -m venv venv
-venv\Scripts\pip install -r requirements.txt
+venv\python.exe -m pip install -r requirements.txt
 
 # Para RTX 5070 (sm_120 Blackwell) - PyTorch nightly CUDA 12.8
-venv\Scripts\pip install --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu128
+venv\python.exe -m pip install --pre torch torchvision --index-url https://download.pytorch.org/whl/nightly/cu128
 ```
 
 ### Pasos (macOS / Linux)
@@ -117,7 +117,7 @@ venv/bin/pip install -r requirements.txt
 |------------|---------|
 | **Windows** | Doble clic en `lanzar_app.bat` |
 | **macOS / Linux / WSL** | `./lanzar_app.sh` |
-| **Directo (cualquier OS)** | `venv/bin/python app_pyqt.py` (macOS/Linux) / `venv\Scripts\python.exe app_pyqt.py` (Windows) |
+| **Directo (cualquier OS)** | `venv/bin/python app_pyqt.py` (macOS/Linux) / `venv\python.exe app_pyqt.py` (Windows) |
 
 Los launchers usan la ruta absoluta al `python` del venv → funcionan en cualquier PC sin activar entorno manualmente.
 
@@ -135,46 +135,43 @@ Los launchers usan la ruta absoluta al `python` del venv → funcionan en cualqu
 
 ## Flujo Multi-Usuario (Dataset Colaborativo)
 
-Cada integrante genera su propio dataset y lo sube al repo. Luego se fusiona y reentrena.
+Cada integrante genera su propio dataset en su PC y **envía su CSV a Daniel** (correo/chat). Los CSVs no pasan por git (están en `.gitignore`). Daniel los fusiona y reentrena.
 
 ### 1. Captura de datos (cada integrante)
 
+**Windows (recomendado):** doble clic en `capturar_muestras.bat` en la raíz del repo.
+
+- Si es la primera vez, crea el venv e instala dependencias automáticamente
+- Pide tu nombre y ejecuta la captura (6 clases × 60 muestras)
+- Al final te indica la ruta exacta de tu CSV: `dataset\user_<nombre>\captura_v2.csv`
+- **Envía ese archivo a Daniel**
+
+**Manual (cualquier OS):**
+
 ```bash
 # Windows
-venv\Scripts\python.exe src\captura_dataset_v2.py --user daniel
-venv\Scripts\python.exe src\captura_dataset_v2.py --user jenny
-venv\Scripts\python.exe src\captura_dataset_v2.py --user isabella
+venv\python.exe src\captura_dataset_v2.py --user daniel
 
 # macOS / Linux
 venv/bin/python src/captura_dataset_v2.py --user daniel
-venv/bin/python src/captura_dataset_v2.py --user jenny
-venv/bin/python src/captura_dataset_v2.py --user isabella
 ```
-
-- Guarda en `dataset/user_<nombre>/captura_v2.csv` (60 muestras/clase, 360 total)
-- Hacer commit y push: `git add dataset/user_<nombre>/ && git commit -m "dataset: agregar muestras <nombre>" && git push`
 
 ### 2. Fusión y reentrenamiento (Daniel / integrante 1)
 
 ```bash
-# Pull datasets de compañeros
-git pull
+# Colocar los CSVs recibidos en dataset/ (cualquier nombre o subcarpeta)
+# El entrenamiento los combina automáticamente: no hace falta fusionar nada
 
-# Fusionar todos los user_* en dataset consolidado
 # Windows:
-venv\Scripts\python.exe src\fusionar_usuarios.py
-# macOS / Linux:
-venv/bin/python src/fusionar_usuarios.py
-
-# Reentrenar modelo con augmentation (excluye mirror en cuello IZQ/DER)
-# Windows:
-venv\Scripts\python.exe src\entrenar_mlp_v2.py
+venv\python.exe src\entrenar_mlp_v2.py
 # macOS / Linux:
 venv/bin/python src/entrenar_mlp_v2.py
 
 # Commit nuevo modelo
 git add modelos/clasificador_mlp_v2.joblib resultados/ && git commit -m "model: reentrenado con dataset multi-usuario" && git push
 ```
+
+Opcional: `venv\python.exe src\fusionar_usuarios.py` genera `dataset/keypoints_ergonomia.csv` con reportes de balance (por usuario × clase), pero el entrenamiento ya combina todo solo.
 
 ### 3. El modelo actualizado queda en `modelos/clasificador_mlp_v2.joblib`
 
@@ -186,18 +183,19 @@ git add modelos/clasificador_mlp_v2.joblib resultados/ && git commit -m "model: 
 proyecto-vision-pose/
 ├── app_pyqt.py                 # UI principal (MainWindow, QTimer, ModelLoaderThread)
 ├── lanzar_app.bat / .sh        # Launchers multiplataforma
+├── capturar_muestras.bat       # Captura guiada para colaboradores (Windows)
 ├── requirements.txt            # Dependencias pip
 ├── yolo11n-pose.pt             # Modelo YOLO11n-Pose (6.2 MB)
 ├── modelos/
 │   └── clasificador_mlp_v2.joblib   # MLP entrenado (Pipeline sklearn)
 ├── dataset/
-│   ├── keypoints_ergonomia.csv    # Dataset consolidado (generado al fusionar)
+│   ├── keypoints_ergonomia.csv    # Dataset consolidado (generado al fusionar, gitignored)
 │   ├── user_daniel/
-│   │   └── captura_v2.csv         # Dataset Daniel (subido al repo)
+│   │   └── captura_v2.csv         # Dataset Daniel (local, gitignored)
 │   ├── user_jenny/
-│   │   └── captura_v2.csv         # Dataset Jenny (subido al repo)
+│   │   └── captura_v2.csv         # Dataset Jenny (local, gitignored)
 │   └── user_isabella/
-│       └── captura_v2.csv         # Dataset Isabella (subido al repo)
+│       └── captura_v2.csv         # Dataset Isabella (local, gitignored)
 ├── src/
 │   ├── pose_monitor.py           # LÓGICA CENTRAL (VideoStreamManager, ErgonomicsTracker, PoseSmoother)
 │   ├── utils_pose.py             # Extracción/normalización keypoints YOLO
@@ -286,31 +284,28 @@ UI QTimer 33ms → Video + Barras + KPIs + Alertas
 
 ```bash
 # Captura dataset (cada integrante con su nombre)
-# Windows:
-venv\Scripts\python.exe src\captura_dataset_v2.py --user daniel
-venv\Scripts\python.exe src\captura_dataset_v2.py --user jenny
-venv\Scripts\python.exe src\captura_dataset_v2.py --user isabella
-
+# Windows (recomendado): doble clic en capturar_muestras.bat
+# Manual:
+venv\python.exe src\captura_dataset_v2.py --user daniel
 # macOS / Linux:
 venv/bin/python src/captura_dataset_v2.py --user daniel
-venv/bin/python src/captura_dataset_v2.py --user jenny
-venv/bin/python src/captura_dataset_v2.py --user isabella
 
-# Fusionar datasets multi-usuario (después de git pull)
+# Entrenar modelo (combina automáticamente todos los CSV de dataset/,
+# hace augmentation excluyendo mirror en cuello IZQ/DER)
 # Windows:
-venv\Scripts\python.exe src\fusionar_usuarios.py
-# macOS / Linux:
-venv/bin/python src/fusionar_usuarios.py
-
-# Entrenar modelo con augmentation (excluye mirror en cuello IZQ/DER)
-# Windows:
-venv\Scripts\python.exe src\entrenar_mlp_v2.py
+venv\python.exe src\entrenar_mlp_v2.py
 # macOS / Linux:
 venv/bin/python src/entrenar_mlp_v2.py
 
+# Opcional: reporte de fusión/balance (no es necesario para entrenar)
+# Windows:
+venv\python.exe src\fusionar_usuarios.py
+# macOS / Linux:
+venv/bin/python src/fusionar_usuarios.py
+
 # Test rápido utils_pose (webcam + esqueleto)
 # Windows:
-venv\Scripts\python.exe src\utils_pose.py
+venv\python.exe src\utils_pose.py
 # macOS / Linux:
 venv/bin/python src/utils_pose.py
 ```
