@@ -1,14 +1,10 @@
+
 """
 Aplicación Streamlit: Monitor de Ergonomía y Pausas Activas en Tiempo Real.
+IDÉNTICA a la versión PyQt6 en funcionalidad y UI.
 
 Uso:
     streamlit run src/app.py
-
-Mejoras:
-- Ciclo de vida de cámara robusto (start/stop en session_state)
-- MJPEG stream estable con reconexión automática
-- Manejo de errores de cámara mejorado
-- Configuración de dispositivo (CPU/GPU) visible
 """
 
 import os
@@ -42,12 +38,154 @@ from utils_pose import get_pose_model  # noqa: E402
 
 MODEL_PATH = Path(__file__).resolve().parent.parent / "modelos" / "clasificador_mlp_v2.joblib"
 
+# Colores exactos de PyQt6
+COLORS_HEX = {
+    0: "#22c55e",  # Verde - Erguida
+    1: "#ef4444",  # Rojo - Encorvada
+    2: "#06b6d4",  # Cyan - Cuello Izq
+    3: "#3b82f6",  # Azul - Cuello Der
+    4: "#d946ef",  # Magenta - Brazos
+    5: "#eab308",  # Amarillo - Pectoral
+}
+
 st.set_page_config(
-    page_title="Monitor de ergonomía y pausas activas",
-    page_icon=":material/accessibility_new:",
+    page_title="Monitor de Ergonomía y Pausas Activas (PyQt6 Clone)",
+    page_icon="🪑",
     layout="wide",
     initial_sidebar_state="expanded",
 )
+
+# ── Estilos CSS idénticos a PyQt6 ────────────────────────────────
+
+st.markdown("""
+<style>
+/* Fondo principal */
+[data-testid="stAppViewContainer"] {
+    background: #141416;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+    background: #1c1c21;
+    border-right: 1px solid #2e2e36;
+}
+
+/* Cards */
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background: #1c1c21;
+    border: 1px solid #2e2e36;
+    border-radius: 10px;
+    padding: 8px;
+}
+
+/* Botones */
+div.stButton > button {
+    background: #2b2b34;
+    color: #f3f4f6;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 7px 12px;
+    font-weight: 600;
+    font-family: "Segoe UI", sans-serif;
+    font-size: 13px;
+}
+div.stButton > button:hover {
+    background: #383844;
+}
+div.stButton > button[kind="primary"] {
+    background: #2563eb;
+    border-color: #3b82f6;
+}
+div.stButton > button[kind="primary"]:hover {
+    background: #1d4ed8;
+}
+
+/* Progress bars */
+div.stProgress > div > div {
+    border-radius: 3px;
+}
+
+/* Métricas */
+[data-testid="stMetric"] {
+    background: #1c1c21;
+    border: 1px solid #2e2e36;
+    border-radius: 10px;
+    padding: 10px 8px;
+}
+
+/* Labels */
+p, span, label {
+    color: #f3f4f6;
+    font-family: "Segoe UI", sans-serif;
+}
+
+/* Headers */
+h1, h2, h3 {
+    color: #f3f4f6;
+    font-family: "Segoe UI", sans-serif;
+}
+
+/* Tabs */
+[data-baseweb="tab-list"] {
+    background: #1c1c21;
+    border-radius: 10px;
+    padding: 4px;
+}
+[data-baseweb="tab"] {
+    color: #9ca3af;
+    font-family: "Segoe UI", sans-serif;
+    font-weight: 600;
+}
+[data-baseweb="tab"][aria-selected="true"] {
+    background: #2563eb;
+    color: white;
+    border-radius: 6px;
+}
+</style>
+""", unsafe_allow_html=True)
+
+# ── Imports y configuración ────────────────────────────────
+
+import os
+from pathlib import Path
+import sys
+import time
+
+import joblib
+import streamlit as st
+import torch
+
+SRC_DIR = Path(__file__).resolve().parent
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from pose_monitor import (  # noqa: E402
+    CLASE_HINTS,
+    CLASE_LABELS,
+    CLASES,
+    DEFAULT_CONF_THRESHOLD,
+    DEFAULT_SLOUCH_ALERT_SEC,
+    N_CLASES,
+    PAUSA_DURATION_SEC,
+    PAUSA_SEQUENCE,
+    VideoStreamManager,
+    format_time,
+    get_compute_device_label,
+    warmup_yolo_model,
+)
+from utils_pose import get_pose_model  # noqa: E402
+
+MODEL_PATH = Path(__file__).resolve().parent.parent / "modelos" / "clasificador_mlp_v2.joblib"
+
+# Colores exactos de PyQt6
+COLORS_HEX = {
+    0: "#22c55e",  # Verde - Erguida
+    1: "#ef4444",  # Rojo - Encorvada
+    2: "#06b6d4",  # Cyan - Cuello Izq
+    3: "#3b82f6",  # Azul - Cuello Der
+    4: "#d946ef",  # Magenta - Brazos
+    5: "#eab308",  # Amarillo - Pectoral
+}
 
 # ── Carga de modelos (cacheados) ────────────────────────────────
 
@@ -68,6 +206,10 @@ def load_yolo_pose():
         warmup_yolo_model(model)
     return model
 
+@st.cache_resource
+def get_stream_manager() -> VideoStreamManager:
+    return VideoStreamManager(load_mlp_model(), load_yolo_pose())
+
 # ── Estado de sesión ────────────────────────────────────────────
 
 def init_session_state() -> None:
@@ -83,14 +225,6 @@ def init_session_state() -> None:
         st.session_state.setdefault(k, v)
 
 init_session_state()
-
-# ── Cargar modelos y crear stream manager ───────────────────────
-
-@st.cache_resource
-def get_stream_manager() -> VideoStreamManager:
-    return VideoStreamManager(load_mlp_model(), load_yolo_pose())
-
-# ── Cargar modelos y crear stream manager ───────────────────────
 
 with st.spinner("Cargando modelos de visión y postura..."):
     stream_manager = get_stream_manager()
@@ -154,24 +288,20 @@ stream_manager.set_conf_threshold(conf_threshold)
 
 # ── Gestión de ciclo de vida de la cámara ──────────────────────
 
-# Detectar cambios en cámara habilitada
 if camera_enabled != st.session_state.camera_enabled:
     st.session_state.camera_enabled = camera_enabled
-    st.session_state.camera_started = False  # forzar reinicio
+    st.session_state.camera_started = False
 
-# Detectar cambio de índice de cámara
 if camera_index != st.session_state.camera_index:
     st.session_state.camera_index = camera_index
     st.session_state.camera_started = False
     st.rerun()
 
-# Iniciar cámara si está habilitada y no iniciada
 if camera_enabled and not st.session_state.camera_started:
     with st.spinner(f"Iniciando cámara {camera_index}..."):
         try:
             stream_manager.start(camera_index=camera_index)
             st.session_state.camera_started = True
-            # Obtener URL MJPEG
             mjpeg_url = stream_manager.ensure_mjpeg_server()
             st.session_state.mjpeg_url = mjpeg_url
             st.toast(f"Cámara {camera_index} iniciada", icon="✅")
@@ -181,7 +311,6 @@ if camera_enabled and not st.session_state.camera_started:
             st.session_state.camera_started = False
             st.rerun()
 
-# Detener cámara si se deshabilita
 if not camera_enabled and st.session_state.camera_started:
     stream_manager.stop()
     st.session_state.camera_started = False
@@ -192,7 +321,7 @@ if not camera_enabled and st.session_state.camera_started:
 # ── UI Principal ────────────────────────────────────────────────
 
 st.title("🪑 Monitor de Ergonomía y Pausas Activas")
-st.caption("Detección en tiempo real con YOLO11-Pose + MLP (6 posturas)")
+st.caption("Detección en tiempo real con YOLO11-Pose + MLP (6 posturas) · Clon exacto de PyQt6")
 
 # ── Layout: Video + Dashboard ──────────────────────────────────
 
@@ -202,19 +331,17 @@ with col_video:
     st.subheader("📹 Video en tiempo real")
     
     if camera_enabled and st.session_state.camera_started and st.session_state.mjpeg_url:
-        # Mostrar stream MJPEG
         mjpeg_url = st.session_state.mjpeg_url
         st.markdown(
             f'<img src="{mjpeg_url}?t={int(time.time()*1000)}" '
             'alt="Video en vivo con esqueleto" '
-            'style="width: 100%; height: auto; border-radius: 8px; background: #111;" />',
+            'style="width: 100%; height: auto; border-radius: 8px; background: #111; border: 1px solid #333;" />',
             unsafe_allow_html=True,
         )
-        st.caption("Stream MJPEG en vivo · Se actualiza automáticamente")
+        st.caption("Stream MJPEG en vivo · 30 FPS · Esqueleto + Pose detectada")
     elif camera_enabled and not st.session_state.camera_started:
         st.info("Iniciando cámara...", icon="⏳")
     elif camera_enabled:
-        # Error de cámara
         _, _, _, _, _, cam_err = stream_manager.get_latest()
         if cam_err:
             st.error(cam_err, icon="📷")
@@ -227,14 +354,13 @@ with col_video:
         )
 
 with col_dashboard:
-    # Panel de telemetría en vivo (se actualiza con fragment)
     live_telemetry_panel()
 
-# ── Panel de telemetría (fragment que se actualiza cada 500ms) ───
+# ── Panel de telemetría (fragment 30 FPS = 33ms) ───────────────
 
-@st.fragment(run_every=0.5)
+@st.fragment(run_every=0.033)
 def live_telemetry_panel() -> None:
-    """Actualiza métricas, alertas y controles sin recargar el video."""
+    """Actualiza métricas, alertas y controles a 30 FPS."""
     tracker = stream_manager.get_tracker_snapshot()
 
     if st.session_state.camera_enabled and st.session_state.camera_started:
@@ -246,92 +372,106 @@ def live_telemetry_panel() -> None:
         fps = 0.0
         camera_error = None
 
-    # ── Banner de estado / alerta ──────────────────────────────
+    # ── Banner de alerta (idéntico a PyQt6) ────────────────────
+    alert_container = st.empty()
+    
     if not st.session_state.camera_enabled:
-        st.info(
-            "La captura de cámara está pausada. Actívala en la barra lateral.",
-            icon="📷",
+        alert_container.info(
+            "Esperando detección estable frente a la cámara...",
+            icon="ℹ️",
         )
     elif camera_error:
-        st.error(camera_error, icon="📷")
+        alert_container.error(camera_error, icon="📷")
     elif tracker.pausa_activa:
         if tracker.pausa_finished:
-            st.success(
-                "¡Completaste los 4 ejercicios de estiramiento!",
+            alert_container.success(
+                "¡Pausa Activa completada! Excelente trabajo.",
                 icon="✅",
             )
         elif tracker.pausa_paused:
-            st.warning(
+            alert_container.warning(
                 "Pausa activa en espera. Presiona Reanudar cuando estés listo.",
                 icon="⏸️",
             )
         else:
             target_cls = PAUSA_SEQUENCE[tracker.pausa_step]
-            st.info(
+            target_name = CLASE_LABELS[target_cls]
+            alert_container.info(
                 f"Ejercicio {tracker.pausa_step + 1} de {len(PAUSA_SEQUENCE)}: "
-                f"{CLASE_LABELS[target_cls]} ({tracker.pausa_hold_elapsed:.1f}s / {PAUSA_DURATION_SEC:.0f}s).",
+                f"{target_name} ({tracker.pausa_hold_elapsed:.1f}s / {PAUSA_DURATION_SEC:.0f}s)",
                 icon="🏃",
             )
     else:
         if smooth_pred == 1 and tracker.slouch_streak >= 10:
-            st.error(
-                f"Llevas {tracker.slouch_streak:.0f} s encorvado de forma continua. "
-                "Endereza la espalda y alinea la cabeza.",
-                icon="⚠️",
+            alert_container.error(
+                f"ALERTA: Postura encorvada sostenida ({tracker.slouch_streak:.0f}s). Endereza la espalda.",
+                icon="🚨",
             )
         elif smooth_pred == 1:
-            st.warning(
-                f"Postura encorvada detectada ({tracker.slouch_streak:.1f} s continuos). Corrige tu espalda.",
+            alert_container.warning(
+                f"Atención: Postura encorvada ({tracker.slouch_streak:.1f}s)",
                 icon="⚠️",
             )
         elif smooth_pred == 0:
-            st.success(
-                "Espalda recta y cabeza alineada sobre los hombros.",
+            alert_container.success(
+                "Postura erguida correcta",
                 icon="✅",
             )
         else:
-            st.info(
-                "Ubícate frente a la cámara con buena iluminación frontal.",
-                icon="👁️",
+            alert_container.info(
+                "Esperando detección estable frente a la cámara...",
+                icon="ℹ️",
             )
 
-    # ── KPIs ───────────────────────────────────────────────────
-    m1, m2, m3 = st.columns(3)
-    m1.metric("🟢 Erguida", format_time(tracker.time_erguida), border=True)
-    m2.metric("🔴 Encorvada", format_time(tracker.time_encorvada), border=True)
-    m3.metric("💚 Salud", f"{tracker.healthy_ratio:.0f}%", border=True)
+    # ── KPIs (idénticos a PyQt6) ───────────────────────────────
+    kpi1, kpi2, kpi3 = st.columns(3)
+    kpi1.metric("🟢 Postura erguida", format_time(tracker.time_erguida), border=True)
+    kpi2.metric("🔴 Mala postura", format_time(tracker.time_encorvada), border=True)
+    kpi3.metric("💙 Salud postural", f"{tracker.healthy_ratio:.0f}%", border=True)
 
-    # ── Postura detectada ──────────────────────────────────────
+    # ── Pose detectada (idéntico a PyQt6) ──────────────────────
     with st.container(border=True):
-        st.markdown("**🎯 Postura detectada**")
+        st.markdown("**Pose detectada**")
         if smooth_pred is not None:
-            st.subheader(CLASE_LABELS[smooth_pred])
+            st.markdown(f"### {CLASE_LABELS[smooth_pred]}")
             st.caption(
-                f"Clase: `{CLASES[smooth_pred]}` · Confianza: {smooth_conf:.0%} · {fps:.1f} FPS"
+                f"Clase: `{CLASES[smooth_pred]}` · Confianza: {smooth_conf:.0%} · FPS: {fps:.1f}"
             )
         else:
-            st.subheader("Sin detección estable")
-            st.caption(f"Confianza: {smooth_conf:.0%} (umbral {conf_threshold:.0%}) · {fps:.1f} FPS")
+            st.markdown("### Sin detección estable")
+            st.caption(f"Confianza: {smooth_conf:.0%} (umbral {conf_threshold:.0%}) · FPS: {fps:.1f}")
 
-    # ── Barras de probabilidad ────────────────────────────────
+    # ── Probabilidad por clase (6 barras con %) ────────────────
     with st.container(border=True):
-        st.markdown("**📊 Probabilidad por clase**")
+        st.markdown("**Probabilidad por clase**")
         for i in range(N_CLASES):
             val = float(proba[i]) if proba is not None else 0.0
             val = max(0.0, min(1.0, val))
-            st.progress(val, text=f"{CLASE_LABELS[i]}: {val:.0%}")
+            
+            col_name, col_bar, col_pct = st.columns([0.4, 0.5, 0.1])
+            with col_name:
+                st.markdown(
+                    f'<span style="color: {COLORS_HEX[i]}; font-weight: 600; font-size: 13px;">{CLASE_LABELS[i]}</span>',
+                    unsafe_allow_html=True,
+                )
+            with col_bar:
+                st.progress(val, text="")
+            with col_pct:
+                st.markdown(
+                    f'<span style="text-align: right; font-size: 12px; color: #9ca3af;">{val:.0%}</span>',
+                    unsafe_allow_html=True,
+                )
 
-    # ── Pausa Activa Guiada ───────────────────────────────────
+    # ── Pausa Activa Guiada (IDÉNTICA a PyQt6) ─────────────────
     with st.container(border=True):
-        st.subheader("🏃 Pausa activa guiada")
+        st.markdown("### Pausa activa guiada (5s sostenidos por ejercicio)")
 
         if not tracker.pausa_activa:
             st.caption(
-                "Rutina de 4 estiramientos (5 s c/u). "
-                "La barra avanza solo mientras mantienes la pose objetivo."
+                "Presiona Iniciar para comenzar los 4 estiramientos."
             )
             if st.button(
-                "▶️ Iniciar pausa activa",
+                "Iniciar pausa activa",
                 type="primary",
                 use_container_width=True,
                 key="btn_start_pausa",
@@ -341,72 +481,85 @@ def live_telemetry_panel() -> None:
         else:
             if not tracker.pausa_finished and tracker.pausa_step < len(PAUSA_SEQUENCE):
                 target_cls = PAUSA_SEQUENCE[tracker.pausa_step]
-                target_label = CLASE_LABELS[target_cls]
-                st.markdown(f"**Ejercicio {tracker.pausa_step + 1} de {len(PAUSA_SEQUENCE)}: {target_label}**")
+                target_name = CLASE_LABELS[target_cls]
+                
+                # Info del ejercicio
+                st.markdown(f"**Ejercicio {tracker.pausa_step + 1} de {len(PAUSA_SEQUENCE)}: {target_name}**")
                 st.caption(CLASE_HINTS[target_cls])
 
-                progress_ratio = min(tracker.pausa_hold_elapsed / PAUSA_DURATION_SEC, 1.0)
+                # Barra de progreso con formato "X.Xs / 5s"
+                pct = int(min(tracker.pausa_hold_elapsed / PAUSA_DURATION_SEC, 1.0) * 100)
                 st.progress(
-                    progress_ratio,
-                    text=f"Pose sostenida: {tracker.pausa_hold_elapsed:.1f}s / {PAUSA_DURATION_SEC:.0f}s",
+                    pct,
+                    text=f"{tracker.pausa_hold_elapsed:.1f}s / {PAUSA_DURATION_SEC:.0f}s"
                 )
 
+                # Feedback dinámico
                 if tracker.pausa_paused:
-                    st.info("Progreso pausado.", icon="⏸️")
+                    st.info("En pausa.", icon="⏸️")
                 elif smooth_pred == target_cls:
                     st.success(
-                        f"Pose correcta ({smooth_conf:.0%}). Mantén la posición.",
+                        f"Correcto: sosteniendo {target_name}...",
                         icon="✅",
                     )
                 elif smooth_pred is not None:
                     st.warning(
-                        f"Detectado: {CLASE_LABELS[smooth_pred]}. Corrige hacia {target_label}.",
+                        f"Detectado: {CLASE_LABELS[smooth_pred]}. Corrige a {target_name}.",
                         icon="⚠️",
                     )
                 else:
-                    st.info(f"Esperando postura: {target_label}.", icon="👁️")
+                    st.info(f"Adopta la pose: {target_name}", icon="ℹ️")
             else:
-                st.progress(1.0, text="Rutina completada (4/4 ejercicios)")
+                st.progress(1.0, text="5.0s / 5s (Completado)")
 
-            # Controles de pausa activa
-            col_p1, col_p2, col_p3 = st.columns(3)
+            # Controles (idénticos a PyQt6)
+            col_p1, col_p2, col_p3, col_p4 = st.columns(4)
             with col_p1:
                 if not tracker.pausa_finished:
-                    pause_label = "▶️ Reanudar" if tracker.pausa_paused else "⏸️ Pausar"
-                    if st.button(pause_label, use_container_width=True, key="btn_toggle_pause"):
+                    if st.button(
+                        "Reanudar" if tracker.pausa_paused else "Pausar",
+                        use_container_width=True,
+                        key="btn_toggle_pause",
+                    ):
                         stream_manager.toggle_pause_pausa()
                         st.rerun(scope="fragment")
             with col_p2:
                 if not tracker.pausa_finished:
-                    if st.button("⏭️ Saltar", use_container_width=True, key="btn_skip"):
+                    if st.button("Saltar", use_container_width=True, key="btn_skip"):
                         stream_manager.skip_step()
                         st.rerun(scope="fragment")
             with col_p3:
-                if st.button("🔁 Repetir" if tracker.pausa_finished else "⏹️ Detener", 
-                             type="primary" if tracker.pausa_finished else "secondary",
-                             use_container_width=True, key="btn_stop_pause"):
+                if st.button(
+                    "Repetir" if tracker.pausa_finished else "Detener",
+                    type="primary" if tracker.pausa_finished else "secondary",
+                    use_container_width=True,
+                    key="btn_repeat_stop",
+                ):
                     if tracker.pausa_finished:
                         stream_manager.start_pausa()
                     else:
                         stream_manager.stop_pausa()
                     st.rerun(scope="fragment")
 
-            # Indicadores de pasos
-            step_cols = st.columns(len(PAUSA_SEQUENCE))
+            # Indicadores de pasos (4 labels con estilo dinámico)
+            step_cols = st.columns(4)
             for idx, cls_id in enumerate(PAUSA_SEQUENCE):
                 done = tracker.pausa_completed[idx]
                 is_current = (not tracker.pausa_finished) and (idx == tracker.pausa_step)
-                with step_cols[idx].container(border=True):
-                    if done:
-                        st.markdown(f"✅ **{CLASE_LABELS[cls_id]}**")
-                        st.caption("Completado (5s)")
-                    elif is_current:
-                        st.markdown(f"⏱️ **{CLASE_LABELS[cls_id]}**")
-                        st.caption(f"En curso: {tracker.pausa_hold_elapsed:.1f}s / 5s")
-                    else:
-                        st.markdown(f"⭘ {CLASE_LABELS[cls_id]}")
-                        st.caption("Pendiente")
-
+                
+                if done:
+                    bg, color = "#14532d", "#bbf7d0"
+                elif is_current:
+                    bg, color = "#1e3a8a", "#dbeafe"
+                else:
+                    bg, color = "#262626", "#9ca3af"
+                
+                st.markdown(
+                    f'<div style="background: {bg}; color: {color}; padding: 4px; '
+                    f'border-radius: 4px; text-align: center; font-size: 11px;">'
+                    f'{"✅" if done else ("▶" if is_current else "•")} {CLASES[cls_id][:10]}</div>',
+                    unsafe_allow_html=True,
+                )
 
 # ── Footer ────────────────────────────────────────────────────
 
