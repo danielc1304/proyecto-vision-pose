@@ -353,9 +353,6 @@ with col_video:
             icon="📷",
         )
 
-with col_dashboard:
-    live_telemetry_panel()
-
 # ── Panel de telemetría (fragment 30 FPS = 33ms) ───────────────
 
 @st.fragment(run_every=0.033)
@@ -374,7 +371,7 @@ def live_telemetry_panel() -> None:
 
     # ── Banner de alerta (idéntico a PyQt6) ────────────────────
     alert_container = st.empty()
-    
+
     if not st.session_state.camera_enabled:
         alert_container.info(
             "Esperando detección estable frente a la cámara...",
@@ -447,7 +444,7 @@ def live_telemetry_panel() -> None:
         for i in range(N_CLASES):
             val = float(proba[i]) if proba is not None else 0.0
             val = max(0.0, min(1.0, val))
-            
+
             col_name, col_bar, col_pct = st.columns([0.4, 0.5, 0.1])
             with col_name:
                 st.markdown(
@@ -482,7 +479,7 @@ def live_telemetry_panel() -> None:
             if not tracker.pausa_finished and tracker.pausa_step < len(PAUSA_SEQUENCE):
                 target_cls = PAUSA_SEQUENCE[tracker.pausa_step]
                 target_name = CLASE_LABELS[target_cls]
-                
+
                 # Info del ejercicio
                 st.markdown(f"**Ejercicio {tracker.pausa_step + 1} de {len(PAUSA_SEQUENCE)}: {target_name}**")
                 st.caption(CLASE_HINTS[target_cls])
@@ -546,20 +543,25 @@ def live_telemetry_panel() -> None:
             for idx, cls_id in enumerate(PAUSA_SEQUENCE):
                 done = tracker.pausa_completed[idx]
                 is_current = (not tracker.pausa_finished) and (idx == tracker.pausa_step)
-                
+
                 if done:
                     bg, color = "#14532d", "#bbf7d0"
                 elif is_current:
                     bg, color = "#1e3a8a", "#dbeafe"
                 else:
                     bg, color = "#262626", "#9ca3af"
-                
+
                 st.markdown(
                     f'<div style="background: {bg}; color: {color}; padding: 4px; '
                     f'border-radius: 4px; text-align: center; font-size: 11px;">'
                     f'{"✅" if done else ("▶" if is_current else "•")} {CLASES[cls_id][:10]}</div>',
                     unsafe_allow_html=True,
                 )
+
+# ── Llamada al panel en el dashboard ──────────────────────────
+
+with col_dashboard:
+    live_telemetry_panel()
 
 # ── Footer ────────────────────────────────────────────────────
 
